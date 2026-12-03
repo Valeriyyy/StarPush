@@ -12,6 +12,11 @@
 
     const replication = $derived(connection.replication);
 
+    /** What the second login needs, in each engine's own terms. */
+    const needs = $derived(connection.engine === "MySql"
+        ? { rights: "REPLICATION SLAVE and REPLICATION CLIENT", server: "MySQL 8.4 or later", setting: "gtid_mode = ON" }
+        : { rights: "the REPLICATION attribute and SELECT on the Two-way tables", server: "Postgres 16 or later", setting: "wal_level = logical" });
+
     let editing = $state(false);
     let username = $state("");
     let password = $state("");
@@ -52,8 +57,8 @@
     <h2 class="h6 flex items-center gap-2"><KeyRound class="size-4" />Replication Credential</h2>
     <p class="text-sm text-surface-600-400">
         Needed only for Two-way Bindings. Writeback reads the database's changes with this second login, so the login above never needs
-        replication rights. It needs the REPLICATION attribute and SELECT on the Two-way tables. The server needs Postgres 16 or later
-        with <code class="code">wal_level = logical</code>.
+        replication rights. It needs {needs.rights}. The server needs {needs.server}
+        with <code class="code">{needs.setting}</code>.
     </p>
 
     {#if replication && !editing}

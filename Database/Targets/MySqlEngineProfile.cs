@@ -1,14 +1,23 @@
 using Database.Models;
 using Database.Repositories;
 using Database.Repositories.Interfaces;
+using Database.Writeback;
 using Microsoft.Extensions.Logging;
 using MySqlConnector;
 
 namespace Database.Targets;
 
 public sealed class MySqlEngineProfile : TargetEngineProfile {
-    public MySqlEngineProfile(ILoggerFactory loggerFactory, bool debugQuery = false)
-        : base(loggerFactory, debugQuery) { }
+    /// <param name="positions">
+    /// Where MySQL Writeback keeps its Writeback Position; MySQL keeps none for a reader (ADR 0008). Without one,
+    /// the engine offers no Writeback.
+    /// </param>
+    public MySqlEngineProfile(ILoggerFactory loggerFactory, IWritebackPositionStore? positions = null, bool debugQuery = false)
+        : base(loggerFactory, debugQuery) {
+        Writeback = positions is null ? null : new MySqlWriteback(loggerFactory, positions, debugQuery: debugQuery);
+    }
+
+    public override IWritebackCapability? Writeback { get; }
 
     public override TargetDatabaseEngine Engine => TargetDatabaseEngine.MySql;
 

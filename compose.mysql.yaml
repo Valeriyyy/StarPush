@@ -1,0 +1,29 @@
+# A MySQL 8.4 Target Database ready for Two-way (Writeback), for local development and the MySQL test suites.
+#
+#   docker compose -f compose.mysql.yaml up -d
+#   export STARPUSH_TEST_MYSQL_TARGET_DATABASE="Server=localhost;Port=3307;Database=starpush_target;User ID=starpush_writer;Password=writer;Allow User Variables=true"
+#   export STARPUSH_TEST_MYSQL_REPLICATION="User ID=starpush_replication;Password=replication"
+#
+# The flags below are exactly what Writeback's prerequisites check for (docs/writeback.md, ADR 0008).
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: starpush-mysql
+    command:
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --binlog-format=ROW
+      - --binlog-row-image=FULL
+      - --binlog-row-metadata=FULL
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: starpush_target
+    ports:
+      - "3307:3306"
+    volumes:
+      - ./docker/mysql-writeback:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -proot --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30

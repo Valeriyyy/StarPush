@@ -12,6 +12,7 @@ using Database.Repositories;
 using Database.Repositories.Interfaces;
 using Database.Targets;
 using Database.Utilities;
+using Database.Writeback;
 using GrpcClient;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.Repositories;
@@ -136,7 +137,9 @@ builder.Services.AddScoped<IOrgConnectionService, OrgConnectionService>();
 var debugQuery = config.GetValue<bool>("DebugQuery");
 builder.Services.AddSingleton<ITargetEngineProfile>(sp => new PostgresEngineProfile(sp.GetRequiredService<ILoggerFactory>(), debugQuery));
 builder.Services.AddSingleton<ITargetEngineProfile>(sp => new SqlServerEngineProfile(sp.GetRequiredService<ILoggerFactory>(), debugQuery));
-builder.Services.AddSingleton<ITargetEngineProfile>(sp => new MySqlEngineProfile(sp.GetRequiredService<ILoggerFactory>(), debugQuery));
+builder.Services.AddSingleton<IWritebackPositionStore, WritebackPositionRepository>();
+builder.Services.AddSingleton<ITargetEngineProfile>(sp => new MySqlEngineProfile(sp.GetRequiredService<ILoggerFactory>(),
+    sp.GetRequiredService<IWritebackPositionStore>(), debugQuery));
 builder.Services.AddSingleton<ITargetEngineProfile>(sp => new SqliteEngineProfile(sp.GetRequiredService<ILoggerFactory>(), debugQuery));
 builder.Services.AddSingleton<ITargetEngineCatalog, TargetEngineCatalog>();
 builder.Services.AddSingleton<ITargetConnectionRepository, TargetConnectionRepository>();
