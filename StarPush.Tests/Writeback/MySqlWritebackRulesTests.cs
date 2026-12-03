@@ -54,6 +54,37 @@ public class MySqlWritebackRulesTests {
         Assert.Contains("binlog_expire_logs_seconds", lag.Warning.Fix);
     }
 
+    private static readonly MySqlWriteback.MySqlServerSettings Ready = new() {
+        LogBin = "1", GtidMode = "ON", EnforceGtidConsistency = "ON",
+        BinlogFormat = "ROW", BinlogRowImage = "FULL", BinlogRowMetadata = "FULL"
+    };
+
+    [Fact]
+    public void AReadyServer_LacksNoSetting() => Assert.Empty(MySqlWriteback.UnmetSettings(Ready));
+
+    [Fact]
+    public void AMySql8ServerOutOfTheBox_LacksGtidModeAndRowMetadata_AndIsToldHowToSetEach() {
+        var unmet = MySqlWriteback.UnmetSettings(Ready with { GtidMode = "OFF", EnforceGtidConsistency = "OFF", BinlogRowMetadata = "MINIMAL" });
+
+        Assert.Equal(2, unmet.Count);
+        Assert.Contains("SET PERSIST gtid_mode = ON_PERMISSIVE;", unmet[0].FixSql);
+        Assert.Equal("SET PERSIST binlog_row_metadata = 'FULL';", unmet[1].FixSql);
+    }
+
+    [Theory]
+    [InlineData("LogBin", "log_bin")]
+    [InlineData("BinlogFormat", "binlog_format")]
+    [InlineData("BinlogRowImage", "binlog_row_image")]
+    public void EachOtherMissingSetting_IsAnUnmetPrerequisite(string property, string fixes) {
+        var server = property switch {
+            "LogBin" => Ready with { LogBin = "0" },
+            "BinlogFormat" => Ready with { BinlogFormat = "MIXED" },
+            _ => Ready with { BinlogRowImage = "MINIMAL" }
+        };
+
+        Assert.Contains(fixes, Assert.Single(MySqlWriteback.UnmetSettings(server)).FixSql);
+    }
+
     [Fact]
     public void AServerThatNeverPurges_NeverWarns() =>
         Assert.Null(MySqlWriteback.LagOf(TimeSpan.FromDays(400), retention: null).Warning);

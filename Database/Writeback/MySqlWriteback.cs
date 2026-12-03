@@ -82,7 +82,7 @@ public sealed class MySqlWriteback : IWritebackCapability {
         var unmet = new List<WritebackPrerequisite>();
 
         await using (var connection = await OpenAsync(endpoints.ConnectionString, cancellationToken).ConfigureAwait(false)) {
-            var server = await connection.QuerySingleAsync<ServerFacts>(new CommandDefinition(@"
+            var server = await connection.QuerySingleAsync<MySqlServerSettings>(new CommandDefinition(@"
                 SELECT @@GLOBAL.log_bin AS LogBin,
                        @@GLOBAL.gtid_mode AS GtidMode,
                        @@GLOBAL.enforce_gtid_consistency AS EnforceGtidConsistency,
@@ -92,39 +92,7 @@ public sealed class MySqlWriteback : IWritebackCapability {
                        CURRENT_USER() AS UserName",
                 cancellationToken: cancellationToken)).ConfigureAwait(false);
 
-            if (server.LogBin != "1") {
-                unmet.Add(new WritebackPrerequisite(
-                    "The server's binary log is off. Writeback reads changes from it; turning it on takes a server restart.",
-                    "-- In the server's configuration (my.cnf), then restart MySQL:\nlog_bin = binlog"));
-            }
-            if (!string.Equals(server.GtidMode, "ON", StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(server.EnforceGtidConsistency, "ON", StringComparison.OrdinalIgnoreCase)) {
-                unmet.Add(new WritebackPrerequisite(
-                    $"GTID mode is '{server.GtidMode}' (enforce_gtid_consistency '{server.EnforceGtidConsistency}'). Writeback tells this application's own writes apart by tagging their GTIDs, which needs GTID mode ON. It has to be raised one step at a time, waiting for transactions in flight between steps.",
-                    """
-                    SET PERSIST enforce_gtid_consistency = WARN;   -- watch the error log for violations, then:
-                    SET PERSIST enforce_gtid_consistency = ON;
-                    SET PERSIST gtid_mode = OFF_PERMISSIVE;
-                    SET PERSIST gtid_mode = ON_PERMISSIVE;
-                    -- wait until SHOW STATUS LIKE 'Ongoing_anonymous_transaction_count' is 0, then:
-                    SET PERSIST gtid_mode = ON;
-                    """));
-            }
-            if (!string.Equals(server.BinlogFormat, "ROW", StringComparison.OrdinalIgnoreCase)) {
-                unmet.Add(new WritebackPrerequisite(
-                    $"The binary log format is '{server.BinlogFormat}'. Writeback needs each changed row, which only ROW logs.",
-                    "SET PERSIST binlog_format = 'ROW';"));
-            }
-            if (!string.Equals(server.BinlogRowImage, "FULL", StringComparison.OrdinalIgnoreCase)) {
-                unmet.Add(new WritebackPrerequisite(
-                    $"binlog_row_image is '{server.BinlogRowImage}'. Writeback needs the whole row before and after each change, so it can send only the fields that changed.",
-                    "SET PERSIST binlog_row_image = 'FULL';"));
-            }
-            if (!string.Equals(server.BinlogRowMetadata, "FULL", StringComparison.OrdinalIgnoreCase)) {
-                unmet.Add(new WritebackPrerequisite(
-                    $"binlog_row_metadata is '{server.BinlogRowMetadata}'. Writeback needs the binary log to name each row's columns.",
-                    "SET PERSIST binlog_row_metadata = 'FULL';"));
-            }
+            unmet.AddRange(UnmetSettings(server));
 
             if (string.Equals(server.GtidMode, "ON", StringComparison.OrdinalIgnoreCase)
                 && await TagRefusal(connection, cancellationToken).ConfigureAwait(false) is { } refused) {
@@ -168,6 +136,45 @@ public sealed class MySqlWriteback : IWritebackCapability {
             }
         }
 
+        return unmet;
+    }
+
+    /// <summary>Every server setting Writeback needs that this server lacks, each with the SQL that sets it.</summary>
+    public static IReadOnlyList<WritebackPrerequisite> UnmetSettings(MySqlServerSettings server) {
+        var unmet = new List<WritebackPrerequisite>();
+        if (server.LogBin != "1") {
+            unmet.Add(new WritebackPrerequisite(
+                "The server's binary log is off. Writeback reads changes from it; turning it on takes a server restart.",
+                "-- In the server's configuration (my.cnf), then restart MySQL:\nlog_bin = binlog"));
+        }
+        if (!string.Equals(server.GtidMode, "ON", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(server.EnforceGtidConsistency, "ON", StringComparison.OrdinalIgnoreCase)) {
+            unmet.Add(new WritebackPrerequisite(
+                $"GTID mode is '{server.GtidMode}' (enforce_gtid_consistency '{server.EnforceGtidConsistency}'). Writeback tells this application's own writes apart by tagging their GTIDs, which needs GTID mode ON. It has to be raised one step at a time, waiting for transactions in flight between steps.",
+                """
+                SET PERSIST enforce_gtid_consistency = WARN;   -- watch the error log for violations, then:
+                SET PERSIST enforce_gtid_consistency = ON;
+                SET PERSIST gtid_mode = OFF_PERMISSIVE;
+                SET PERSIST gtid_mode = ON_PERMISSIVE;
+                -- wait until SHOW STATUS LIKE 'Ongoing_anonymous_transaction_count' is 0, then:
+                SET PERSIST gtid_mode = ON;
+                """));
+        }
+        if (!string.Equals(server.BinlogFormat, "ROW", StringComparison.OrdinalIgnoreCase)) {
+            unmet.Add(new WritebackPrerequisite(
+                $"The binary log format is '{server.BinlogFormat}'. Writeback needs each changed row, which only ROW logs.",
+                "SET PERSIST binlog_format = 'ROW';"));
+        }
+        if (!string.Equals(server.BinlogRowImage, "FULL", StringComparison.OrdinalIgnoreCase)) {
+            unmet.Add(new WritebackPrerequisite(
+                $"binlog_row_image is '{server.BinlogRowImage}'. Writeback needs the whole row before and after each change, so it can send only the fields that changed.",
+                "SET PERSIST binlog_row_image = 'FULL';"));
+        }
+        if (!string.Equals(server.BinlogRowMetadata, "FULL", StringComparison.OrdinalIgnoreCase)) {
+            unmet.Add(new WritebackPrerequisite(
+                $"binlog_row_metadata is '{server.BinlogRowMetadata}'. Writeback needs the binary log to name each row's columns.",
+                "SET PERSIST binlog_row_metadata = 'FULL';"));
+        }
         return unmet;
     }
 
@@ -327,9 +334,8 @@ public sealed class MySqlWriteback : IWritebackCapability {
             }
         }
 
-        var database = new MySqlConnectionStringBuilder(endpoints.ConnectionString).Database;
         var starts = await _positions.GetTableStartsAsync(cancellationToken).ConfigureAwait(false);
-        return new Stream(this, Client(endpoints.ReplicationConnectionString, from), from, database,
+        return new Stream(this, endpoints.ReplicationConnectionString, from,
             starts.ToDictionary(s => s.Key, s => BinlogPosition.From(s.Value), StringComparer.OrdinalIgnoreCase));
     }
 
@@ -356,54 +362,111 @@ public sealed class MySqlWriteback : IWritebackCapability {
     }
 
     /// <summary>
+    /// Where the first transaction of a binary log file can be read from: just past its header events. MySqlCdc
+    /// cannot parse the header's Previous_gtids event once it lists a tagged GTID (MySQL 8.3 changed its format), so
+    /// the reader never starts at a file's beginning.
+    /// </summary>
+    private static async Task<BinlogPosition> PastHeader(string replicationConnectionString, string file,
+        CancellationToken cancellationToken) {
+        await using var connection = await OpenAsync(replicationConnectionString, cancellationToken).ConfigureAwait(false);
+        var events = (await connection.QueryAsync(new CommandDefinition($"SHOW BINLOG EVENTS IN '{file.Replace("'", "''")}' LIMIT 3",
+                cancellationToken: cancellationToken)).ConfigureAwait(false))
+            .Select(row => (IDictionary<string, object>)row)
+            .Select(row => (Type: (string)row["Event_type"], End: Convert.ToInt64(row["End_log_pos"], CultureInfo.InvariantCulture)))
+            .ToList();
+        var header = events.LastOrDefault(e => e.Type is "Format_desc" or "Previous_gtids");
+        return header.Type is null
+            ? throw new InvalidOperationException($"The binary log {file} has no header to read past.")
+            : new BinlogPosition(file, header.End);
+    }
+
+    /// <summary>
     /// Reads the binary log a transaction at a time. Only Two-way tables' row changes are kept; transactions this
     /// application tagged, and a table's changes from before it became Two-way, are left out.
     /// </summary>
     private sealed class Stream : IWritebackChangeStream {
+        /// <summary>A Rotate event the server made up to say where reading starts, rather than one ending a file.</summary>
+        private const int ArtificialEventFlag = 0x20;
+
         private readonly MySqlWriteback _owner;
-        private readonly BinlogClient _client;
-        private readonly string _database;
+        private readonly string _replicationConnectionString;
         private readonly IReadOnlyDictionary<string, BinlogPosition> _starts;
+        private BinlogPosition _from;
         private string _file;
 
+        /// <summary>The position last stored, by a confirm or by moving past what was skipped.</summary>
+        private BinlogPosition _saved;
+
         /// <summary>A position past skipped transactions not yet stored, so it is written at most every few seconds.</summary>
-        private (BinlogPosition Position, DateTime At)? _skipped;
+        private BinlogPosition? _skipped;
         private DateTimeOffset _lastSkippedSave = DateTimeOffset.MinValue;
 
-        public Stream(MySqlWriteback owner, BinlogClient client, BinlogPosition from, string database,
+        public Stream(MySqlWriteback owner, string replicationConnectionString, BinlogPosition from,
             IReadOnlyDictionary<string, BinlogPosition> starts) {
             _owner = owner;
-            _client = client;
-            _database = database;
+            _replicationConnectionString = replicationConnectionString;
             _starts = starts;
+            _from = from;
             _file = from.File;
+            _saved = from;
         }
 
         public async IAsyncEnumerable<ChangeTransaction> ReadAsync([EnumeratorCancellation] CancellationToken cancellationToken = default) {
+            // One connection per binary log file: at the end of each, it is dropped and the next file is read
+            // from just past its header (see PastHeader).
+            while (!cancellationToken.IsCancellationRequested) {
+                string? next = null;
+                await foreach (var transaction in ReadFileAsync(Client(_replicationConnectionString, _from), file => next = file,
+                                   cancellationToken).ConfigureAwait(false)) {
+                    yield return transaction;
+                }
+                if (next is null) {
+                    yield break;
+                }
+                _from = await PastHeader(_replicationConnectionString, next, cancellationToken).ConfigureAwait(false);
+                _file = next;
+            }
+        }
+
+        /// <summary>Reads until the server rotates to another file, which it reports through <paramref name="rotated"/>.</summary>
+        private async IAsyncEnumerable<ChangeTransaction> ReadFileAsync(BinlogClient client, Action<string> rotated,
+            [EnumeratorCancellation] CancellationToken cancellationToken) {
             var maps = new Dictionary<long, (TableMapEvent Map, MySqlRowReader? Reader)>();
             List<RowChange>? changes = null;
             var tagged = false;
+            var explicitTransaction = false;
             var begin = default(BinlogPosition);
 
-            await foreach (var (header, binlogEvent) in _client.Replicate(cancellationToken).ConfigureAwait(false)) {
+            await foreach (var (header, binlogEvent) in client.Replicate(cancellationToken).ConfigureAwait(false)) {
                 switch (binlogEvent) {
-                    case RotateEvent rotate:
+                    case RotateEvent rotate when (header.EventFlags & ArtificialEventFlag) != 0:
                         _file = rotate.BinlogFilename;
                         continue;
 
-                    case HeartbeatEvent:
-                        // Quiet: a good moment to store how far the skipped transactions have moved us.
+                    case RotateEvent rotate:
+                        // The file ended, between transactions. Everything in it has been dealt with.
+                        rotated(rotate.BinlogFilename);
+                        yield break;
+
+                    case HeartbeatEvent heartbeat:
+                        // The server is quiet and says where its log ends. Between transactions everything up to
+                        // there has been dealt with, so the position moves on to it: otherwise, after a rotation
+                        // with nothing written since, it would sit in a file the server may purge, and the lag
+                        // would look like a backlog that is not there.
+                        if (changes is null && header.NextEventPosition > 0) {
+                            _skipped = Later(_skipped, new BinlogPosition(heartbeat.BinlogFilename, header.NextEventPosition));
+                        }
                         await SaveSkipped(force: true, cancellationToken).ConfigureAwait(false);
                         continue;
 
                     case GtidEvent:
-                        (changes, tagged, begin) = ([], false, Start(header));
+                        (changes, tagged, explicitTransaction, begin) = ([], false, false, Start(header));
                         continue;
 
                     case UnknownEvent when (int)header.EventType == TaggedGtidEventType:
                         // Every tag counts: the reader cannot see which one, and this application is the only
                         // writer expected to tag (ADR 0008).
-                        (changes, tagged, begin) = ([], true, Start(header));
+                        (changes, tagged, explicitTransaction, begin) = ([], true, false, Start(header));
                         continue;
 
                     case TableMapEvent map:
@@ -434,6 +497,11 @@ public sealed class MySqlWriteback : IWritebackCapability {
                         continue;
 
                     case QueryEvent { SqlStatement: "BEGIN" }:
+                        explicitTransaction = true;
+                        continue;
+
+                    case QueryEvent query when explicitTransaction && !EndsTransaction(query.SqlStatement):
+                        // SAVEPOINT, ROLLBACK TO SAVEPOINT, RELEASE SAVEPOINT: inside the transaction, not its end.
                         continue;
 
                     case XidEvent:
@@ -443,7 +511,7 @@ public sealed class MySqlWriteback : IWritebackCapability {
                         var end = new BinlogPosition(_file, header.NextEventPosition);
                         var at = DateTimeOffset.FromUnixTimeSeconds(header.Timestamp).UtcDateTime;
                         if (tagged || changes is not { Count: > 0 }) {
-                            _skipped = (end, at);
+                            _skipped = Later(_skipped, end);
                             await SaveSkipped(force: false, cancellationToken).ConfigureAwait(false);
                         } else {
                             _skipped = null;
@@ -452,6 +520,7 @@ public sealed class MySqlWriteback : IWritebackCapability {
                             yield return transaction;
                         }
                         changes = null;
+                        explicitTransaction = false;
                         continue;
                 }
             }
@@ -462,14 +531,25 @@ public sealed class MySqlWriteback : IWritebackCapability {
         public async Task ConfirmAsync(WritebackPosition position, CancellationToken cancellationToken = default) {
             var at = _pendingAt.Remove(position, out var when) ? when : _owner._time.GetUtcNow().UtcDateTime;
             await _owner._positions.SaveAsync(position, at, cancellationToken).ConfigureAwait(false);
+            _saved = BinlogPosition.From(position);
         }
+
+        /// <summary>A COMMIT or ROLLBACK ends an explicit transaction (for tables that log one); savepoints do not.</summary>
+        private static bool EndsTransaction(string statement) =>
+            statement.Equals("COMMIT", StringComparison.OrdinalIgnoreCase)
+            || (statement.StartsWith("ROLLBACK", StringComparison.OrdinalIgnoreCase)
+                && !statement.StartsWith("ROLLBACK TO", StringComparison.OrdinalIgnoreCase));
+
+        private static BinlogPosition Later(BinlogPosition? current, BinlogPosition candidate) =>
+            current is { } known && known > candidate ? known : candidate;
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
         private BinlogPosition Start(EventHeader header) => new(_file, header.NextEventPosition - header.EventLength);
 
         private async Task SaveSkipped(bool force, CancellationToken cancellationToken) {
-            if (_skipped is not { } skipped) {
+            if (_skipped is not { } skipped || skipped <= _saved) {
+                _skipped = null;
                 return;
             }
             var now = _owner._time.GetUtcNow();
@@ -477,7 +557,8 @@ public sealed class MySqlWriteback : IWritebackCapability {
                 return;
             }
             // Skipped transactions hold nothing back, so the change at the position is as old as now.
-            await _owner._positions.SaveAsync(skipped.Position.ToWritebackPosition(), now.UtcDateTime, cancellationToken).ConfigureAwait(false);
+            await _owner._positions.SaveAsync(skipped.ToWritebackPosition(), now.UtcDateTime, cancellationToken).ConfigureAwait(false);
+            _saved = skipped;
             _skipped = null;
             _lastSkippedSave = now;
         }
@@ -506,7 +587,8 @@ public sealed class MySqlWriteback : IWritebackCapability {
 
     #region Helpers
 
-    private sealed record ServerFacts {
+    /// <summary>The server settings Writeback depends on, as the server reports them.</summary>
+    public sealed record MySqlServerSettings {
         public string LogBin { get; init; } = "";
         public string GtidMode { get; init; } = "";
         public string EnforceGtidConsistency { get; init; } = "";

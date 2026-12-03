@@ -169,6 +169,101 @@ public class MySqlWritebackTests {
     }
 
     [Fact]
+    public async Task ASavepoint_DoesNotSplitTheTransaction() {
+        await using var scratch = await Scratch.CreateAsync();
+        var table = await scratch.TableAsync();
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
+
+        await using (var connection = new MySqlConnection(scratch.ConnectionString)) {
+            await connection.OpenAsync(Ct);
+            await using var transaction = await connection.BeginTransactionAsync(Ct);
+            await connection.ExecuteAsync($"INSERT INTO {table.Table} (id, phone) VALUES (1, 'before')", transaction: transaction);
+            await connection.ExecuteAsync("SAVEPOINT nested", transaction: transaction);
+            await connection.ExecuteAsync($"INSERT INTO {table.Table} (id, phone) VALUES (2, 'rolled back')", transaction: transaction);
+            await connection.ExecuteAsync("ROLLBACK TO SAVEPOINT nested", transaction: transaction);
+            await connection.ExecuteAsync($"INSERT INTO {table.Table} (id, phone) VALUES (3, 'after')", transaction: transaction);
+            await transaction.CommitAsync(Ct);
+        }
+
+        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct);
+        await using var changes = stream.ReadAsync(Ct).GetAsyncEnumerator(Ct);
+
+        var phones = (await NextAsync(changes)).Changes.Select(c => c.NewValues["phone"]).ToList();
+        Assert.Equal(["before", "after"], phones);
+    }
+
+    [Fact]
+    public async Task WhileNothingIsWrittenBack_ThePositionKeepsUpWithTheServer_SoItNeitherAgesNorIsPurged() {
+        await using var scratch = await Scratch.CreateAsync();
+        var table = await scratch.TableAsync();
+        var other = await scratch.TableAsync();
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
+        var armedAt = (await scratch.Positions.GetAsync(Ct))!.Position;
+
+        // Changes Writeback has no reason to send: another table's, then a tagged write to its own table.
+        await scratch.ExecuteAsync($"INSERT INTO {other.Table} (id, phone) VALUES (1, 'x')");
+        await scratch.Writeback.CreateTaggedRepository(scratch.ConnectionString)
+            .Upsert(table.Table, "id", new Dictionary<string, object> { ["id"] = 1, ["phone"] = "tagged" }, Ct);
+
+        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var reading = Task.Run(async () => {
+            await foreach (var _ in stream.ReadAsync(stop.Token)) {
+                return true;
+            }
+            return false;
+        }, Ct);
+
+        // Skipped transactions move the position at most every 10 s; the server's heartbeat, every 5 s while it is
+        // quiet, takes it to the end of the log.
+        WritebackLag? lag = null;
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (DateTime.UtcNow < deadline && !reading.IsCompleted) {
+            lag = await scratch.Writeback.GetLagAsync(scratch.Endpoints, Ct);
+            if (lag?.Age == TimeSpan.Zero && (await scratch.Positions.GetAsync(Ct))!.Position != armedAt) {
+                break;
+            }
+            await Task.Delay(250, Ct);
+        }
+        await stop.CancelAsync();
+        var readSomething = await reading.ContinueWith(t => t.IsCompletedSuccessfully && t.Result, CancellationToken.None);
+
+        Assert.False(readSomething, "Nothing should have been read to send.");
+        Assert.NotEqual(armedAt, (await scratch.Positions.GetAsync(Ct))!.Position);
+        Assert.Equal(TimeSpan.Zero, lag!.Age);
+    }
+
+    [Fact]
+    public async Task ChangesOnBothSidesOfABinaryLogRotation_AllArrive() {
+        await using var scratch = await Scratch.CreateAsync();
+        var admin = Environment.GetEnvironmentVariable("STARPUSH_TEST_MYSQL_ADMIN");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(admin),
+            "Set STARPUSH_TEST_MYSQL_ADMIN (User ID=…;Password=…, a login with RELOAD) to rotate the binary log.");
+        var adminConnection = new MySqlConnectionStringBuilder(scratch.ConnectionString);
+        var login = new MySqlConnectionStringBuilder(admin);
+        (adminConnection.UserID, adminConnection.Password) = (login.UserID, login.Password);
+
+        var table = await scratch.TableAsync();
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
+        // A tagged write first: the next file's header then lists a tagged GTID, which the binlog reader cannot parse.
+        await scratch.Writeback.CreateTaggedRepository(scratch.ConnectionString)
+            .Upsert(table.Table, "id", new Dictionary<string, object> { ["id"] = 9, ["phone"] = "tagged" }, Ct);
+        await scratch.ExecuteAsync($"INSERT INTO {table.Table} (id, phone) VALUES (1, 'before')");
+        await scratch.ExecuteAsync("FLUSH BINARY LOGS", adminConnection.ConnectionString);
+        await scratch.ExecuteAsync($"INSERT INTO {table.Table} (id, phone) VALUES (2, 'after')");
+
+        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct);
+        await using var changes = stream.ReadAsync(Ct).GetAsyncEnumerator(Ct);
+
+        var first = await NextAsync(changes);
+        await stream.ConfirmAsync(first.Position, Ct);
+        Assert.Equal("before", Assert.Single(first.Changes).NewValues["phone"]);
+        var second = await NextAsync(changes);
+        Assert.Equal("after", Assert.Single(second.Changes).NewValues["phone"]);
+        Assert.NotEqual(BinlogPosition.From(first.Position).File, BinlogPosition.From(second.Position).File);
+    }
+
+    [Fact]
     public async Task APositionInABinaryLogTheServerHasPurged_IsLost() {
         await using var scratch = await Scratch.CreateAsync();
         var table = await scratch.TableAsync();

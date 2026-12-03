@@ -3,6 +3,7 @@
 #   docker compose -f compose.mysql.yaml up -d
 #   export STARPUSH_TEST_MYSQL_TARGET_DATABASE="Server=localhost;Port=3307;Database=starpush_target;User ID=starpush_writer;Password=writer;Allow User Variables=true"
 #   export STARPUSH_TEST_MYSQL_REPLICATION="User ID=starpush_replication;Password=replication"
+#   export STARPUSH_TEST_MYSQL_ADMIN="User ID=root;Password=root"   # optional: lets a test rotate the binary log
 #
 # The flags below are exactly what Writeback's prerequisites check for (docs/writeback.md, ADR 0008).
 services:
