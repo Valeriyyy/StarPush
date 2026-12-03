@@ -21,7 +21,12 @@ internal sealed class FakeWritebackCapability : IWritebackCapability {
     public List<WritebackPrerequisite> Prerequisites { get; } = [];
     public List<string> Log { get; } = [];
 
+    private string? _loseThePosition;
+
     public void Enqueue(ChangeTransaction transaction) => _pending.Writer.TryWrite(transaction);
+
+    /// <summary>The next stream opened finds its position gone, as after a purged binlog or invalidated slot.</summary>
+    public void LoseThePositionOnNextOpen(string message) => _loseThePosition = message;
 
     public Task WaitForConfirm(WritebackPosition position) {
         lock (_lock) {
@@ -60,6 +65,7 @@ internal sealed class FakeWritebackCapability : IWritebackCapability {
     public Task DisarmAsync(WritebackEndpoints endpoints, CancellationToken cancellationToken = default) {
         lock (_lock) {
             Disarmed++;
+            Log.Add("disarm");
         }
         return Task.CompletedTask;
     }
@@ -67,6 +73,10 @@ internal sealed class FakeWritebackCapability : IWritebackCapability {
     public Task<IWritebackChangeStream> OpenStreamAsync(WritebackEndpoints endpoints,
         CancellationToken cancellationToken = default) {
         lock (_lock) {
+            if (_loseThePosition is { } lost) {
+                _loseThePosition = null;
+                throw new WritebackPositionLostException(lost);
+            }
             StreamsOpened++;
             // A reopened stream resends everything not yet confirmed, as a replication slot does.
             foreach (var unconfirmed in _unconfirmed.ToList()) {

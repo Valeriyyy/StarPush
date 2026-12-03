@@ -46,6 +46,8 @@ internal sealed class WritebackHarness {
 
     public WritebackPlan Plan { get; set; }
 
+    public TimeSpan RetryDelay { get; set; } = TimeSpan.FromMilliseconds(20);
+
     public WritebackHarness() {
         Target = TargetProviders.Of(TaggedTarget);
         Incidents = new IncidentRecorder(IncidentStore, Time, new ListLogger<IncidentRecorder>());
@@ -105,7 +107,7 @@ internal sealed class WritebackHarness {
 
         return new WritebackWorker(Log, provider.GetRequiredService<IServiceScopeFactory>(), Signal, Target,
             TargetConnections, Health, Incidents, Time) {
-            RetryDelay = TimeSpan.FromMilliseconds(20)
+            RetryDelay = RetryDelay
         };
     }
 

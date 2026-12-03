@@ -350,5 +350,26 @@ public class WritebackWorkerTests {
         Assert.Contains("Replication Credential", incident.Message);
     }
 
+    [Fact]
+    public async Task ALostWritebackPosition_IsAnIncident_AndWritebackStartsAgainFromNow_WithoutPausing() {
+        var harness = new WritebackHarness();
+        harness.Capability.LoseThePositionOnNextOpen("The server purged binlog.000003.");
+        // No pause: a retry delay this long would time the test out.
+        harness.RetryDelay = TimeSpan.FromMinutes(5);
+
+        await harness.RunUntilConfirmed(Transaction(Update(
+            before: Row(("id", 7), ("sf_id", "001000000000001AAA"), ("phone", "111")),
+            after: Row(("id", 7), ("sf_id", "001000000000001AAA"), ("phone", "222")))));
+
+        var incident = Assert.Single(harness.IncidentStore.All);
+        Assert.Equal(IncidentKind.WritebackPositionLost, incident.Kind);
+        Assert.Equal(RunDirection.Writeback, incident.Direction);
+        Assert.Contains("binlog.000003", incident.Message);
+        Assert.NotNull(incident.EndedAt);
+        // Started again from now: everything set up was taken down and set up afresh.
+        Assert.Equal(["tag", "arm", "disarm", "tag", "arm"], harness.Capability.Log);
+        Assert.Contains(harness.Log.Entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Critical);
+    }
+
     #endregion
 }
