@@ -46,6 +46,8 @@ internal sealed class WritebackHarness {
 
     public WritebackPlan Plan { get; set; }
 
+    public TimeSpan RetryDelay { get; set; } = TimeSpan.FromMilliseconds(20);
+
     public WritebackHarness() {
         Target = TargetProviders.Of(TaggedTarget);
         Incidents = new IncidentRecorder(IncidentStore, Time, new ListLogger<IncidentRecorder>());
@@ -105,7 +107,7 @@ internal sealed class WritebackHarness {
 
         return new WritebackWorker(Log, provider.GetRequiredService<IServiceScopeFactory>(), Signal, Target,
             TargetConnections, Health, Incidents, Time) {
-            RetryDelay = TimeSpan.FromMilliseconds(20)
+            RetryDelay = RetryDelay
         };
     }
 
@@ -134,10 +136,10 @@ internal sealed class WritebackHarness {
 
     #region Scripting changes
 
-    private static ulong _position;
+    private static long _position;
 
     public static ChangeTransaction Transaction(params RowChange[] changes) =>
-        new() { Changes = changes, Position = new WritebackPosition(Interlocked.Increment(ref _position)) };
+        new() { Changes = changes, Position = new WritebackPosition(Interlocked.Increment(ref _position).ToString()) };
 
     public static Dictionary<string, object?> Row(params (string Column, object? Value)[] values) =>
         values.ToDictionary(v => v.Column, v => v.Value);

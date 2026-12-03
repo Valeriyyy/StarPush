@@ -1,4 +1,5 @@
 using Application.Runtime;
+using Database.Writeback;
 
 namespace Application.Writeback;
 
@@ -10,8 +11,8 @@ public interface IWritebackHealth {
     RunState State { get; }
     string? Reason { get; }
 
-    /// <summary>How far the reader is behind the Target Database, in bytes, when last measured.</summary>
-    long? LagBytes { get; }
+    /// <summary>How far the reader is behind the Target Database when last measured, and whether that needs a look.</summary>
+    WritebackLag? Lag { get; }
 
     DateTimeOffset? LastAppliedAt { get; }
 }

@@ -76,16 +76,16 @@ public sealed record InboundRunView(
     }
 }
 
-/// <param name="LagBytes">How far behind the Target Database Writeback is; only when that is worth a look.</param>
+/// <param name="Lag">How far behind the Target Database Writeback is, in a few words; only when that is worth a look.</param>
 public sealed record WritebackRunView(
     RunStateView State,
     string? Reason,
     DateTimeOffset? LastAppliedAt,
-    long? LagBytes) {
+    string? Lag) {
 
     public static WritebackRunView For(WritebackRun run) => new(
         WorkerStatusView.ViewOf(run.State),
         run.Reason,
         run.LastAppliedAt,
-        run.LagBytes > WritebackHealth.LagAttentionBytes ? run.LagBytes : null);
+        run.Lag);
 }

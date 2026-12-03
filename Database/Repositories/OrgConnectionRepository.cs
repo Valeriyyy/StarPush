@@ -246,6 +246,7 @@ public class OrgConnectionRepository : IOrgConnectionRepository {
             DELETE FROM salesforce.mapped_fields;
             DELETE FROM salesforce.cdc_schemas;
             DELETE FROM salesforce.avro_schemas;
+            DELETE FROM salesforce.writeback_table_starts;
             DELETE FROM salesforce.target_connection;
             DELETE FROM salesforce.org_connection;";
 

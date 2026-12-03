@@ -13,9 +13,23 @@ public class MySqlRepository : RepositoryBase {
     /// </summary>
     private readonly string _defaultSchema;
 
-    public MySqlRepository(ILogger<MySqlRepository> logger, string connectionString, bool debugQuery) : base(logger, connectionString, debugQuery) {
+    private readonly MySqlDataSource? _dataSource;
+
+    public MySqlRepository(ILogger<RepositoryBase> logger, string connectionString, bool debugQuery)
+        : this(logger, connectionString, debugQuery, dataSource: null) { }
+
+    /// <param name="dataSource">
+    /// Where connections come from instead of MySqlConnector's shared pool for the connection string. Writeback's
+    /// tagged repository passes one whose connections carry its GTID tag (<see cref="Database.Writeback.TaggedMySqlRepository"/>).
+    /// </param>
+    protected MySqlRepository(ILogger<RepositoryBase> logger, string connectionString, bool debugQuery,
+        MySqlDataSource? dataSource) : base(logger, connectionString, debugQuery) {
         _defaultSchema = new MySqlConnectionStringBuilder(connectionString).Database;
+        _dataSource = dataSource;
     }
+
+    private MySqlConnection CreateConnection() =>
+        _dataSource?.CreateConnection() ?? new MySqlConnection(_connectionString);
 
     public override TargetDatabaseEngine Engine => TargetDatabaseEngine.MySql;
 
@@ -34,7 +48,7 @@ public class MySqlRepository : RepositoryBase {
             _logger.LogInformation("QueryType: {QueryType}, SQL: {SQL}, Values: {@Values}", "UPSERT", sql, data);
         }
 
-        await using var connection = new MySqlConnection(_connectionString);
+        await using var connection = CreateConnection();
         return await connection.ExecuteAsync(new CommandDefinition(sql, data, cancellationToken: cancellationToken))
             .ConfigureAwait(false);
     }
@@ -49,8 +63,48 @@ public class MySqlRepository : RepositoryBase {
         var parameters = new DynamicParameters(data);
         parameters.Add("RecordIds", recordIds);
 
-        await using var connection = new MySqlConnection(_connectionString);
+        await using var connection = CreateConnection();
         return await connection.ExecuteAsync(sql, parameters).ConfigureAwait(false);
+    }
+
+    public override async Task<int> UpdateByKey(string table, string keyColumn, object keyValue,
+        Dictionary<string, object?> data, CancellationToken cancellationToken = default) {
+        var setClause = string.Join(", ", data.Keys.Select((k, i) => $"{k} = @p{i}"));
+        var sql = $"UPDATE {table} SET {setClause} WHERE {keyColumn} = @KeyValue";
+        if (_debugQuery) {
+            _logger.LogInformation("QueryType: {QueryType}, SQL: {SQL}, Values: {@Values}", "UPDATE BY KEY", sql, data);
+        }
+
+        var parameters = new DynamicParameters();
+        foreach (var (value, i) in data.Values.Select((v, i) => (v, i))) {
+            parameters.Add($"p{i}", value);
+        }
+        parameters.Add("KeyValue", keyValue);
+
+        await using var connection = CreateConnection();
+        return await connection.ExecuteAsync(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken))
+            .ConfigureAwait(false);
+    }
+
+    public override async Task<IReadOnlyDictionary<string, object?>?> GetRowByKey(string table, string keyColumn,
+        string keyValue, CancellationToken cancellationToken = default) {
+        // Compared as text: a Writeback Failure stores the key in its text form, whatever the column's type.
+        var sql = $"SELECT * FROM {table} WHERE CAST({keyColumn} AS CHAR) = @KeyValue LIMIT 1";
+
+        await using var connection = CreateConnection();
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = new MySqlCommand(sql, connection);
+        command.Parameters.AddWithValue("KeyValue", keyValue);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) {
+            return null;
+        }
+
+        var row = new Dictionary<string, object?>(StringComparer.Ordinal);
+        for (var i = 0; i < reader.FieldCount; i++) {
+            row[reader.GetName(i)] = await reader.IsDBNullAsync(i, cancellationToken).ConfigureAwait(false) ? null : reader.GetValue(i);
+        }
+        return row;
     }
 
     public override async Task<int> Delete(string table, string sfIdColumnName, List<string> recordIds) {
@@ -59,7 +113,7 @@ public class MySqlRepository : RepositoryBase {
             _logger.LogInformation("QueryType: {QueryType}, SQL: {SQL}, RecordIds: {@RecordIds}", "DELETE", sql, recordIds);
         }
 
-        await using var connection = new MySqlConnection(_connectionString);
+        await using var connection = CreateConnection();
         return await connection.ExecuteAsync(sql, new { RecordIds = recordIds }).ConfigureAwait(false);
     }
 
@@ -77,7 +131,7 @@ public class MySqlRepository : RepositoryBase {
                 deleted ? "SOFT DELETE" : "UNDELETE", sql, recordIds);
         }
 
-        await using var connection = new MySqlConnection(_connectionString);
+        await using var connection = CreateConnection();
         return await connection.ExecuteAsync(sql, new { RecordIds = recordIds, Deleted = deleted }).ConfigureAwait(false);
     }
     #endregion
@@ -86,7 +140,7 @@ public class MySqlRepository : RepositoryBase {
     public override async Task<TableMetadata?> GetTableMetadata(string tableName, string? schemaName = null, CancellationToken cancellationToken = default) {
         schemaName ??= _defaultSchema;
 
-        await using var connection = new MySqlConnection(_connectionString);
+        await using var connection = CreateConnection();
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
 
         var columns = await GetTableColumns(connection, schemaName, tableName, cancellationToken).ConfigureAwait(false);
@@ -107,7 +161,7 @@ public class MySqlRepository : RepositoryBase {
     public override async Task<List<TableMetadata>> GetSchemaMetadata(string? schemaName = null, CancellationToken cancellationToken = default) {
         schemaName ??= _defaultSchema;
 
-        await using var connection = new MySqlConnection(_connectionString);
+        await using var connection = CreateConnection();
 
         const string sql = @"
             SELECT TABLE_NAME as TableName
@@ -146,7 +200,8 @@ public class MySqlRepository : RepositoryBase {
                 ORDINAL_POSITION as OrdinalPosition,
                 CHARACTER_MAXIMUM_LENGTH as MaxLength,
                 NUMERIC_PRECISION as NumericPrecision,
-                NUMERIC_SCALE as NumericScale
+                NUMERIC_SCALE as NumericScale,
+                (EXTRA LIKE '%GENERATED%') as IsGenerated
             FROM information_schema.COLUMNS
             WHERE TABLE_SCHEMA = @SchemaName
             AND TABLE_NAME = @TableName
@@ -239,7 +294,7 @@ public class MySqlRepository : RepositoryBase {
     public override async Task<List<ConstraintMetadata>> GetForeignKeys(string tableName, string? schemaName = null) {
         schemaName ??= _defaultSchema;
 
-        await using var connection = new MySqlConnection(_connectionString);
+        await using var connection = CreateConnection();
 
         const string sql = @"
             SELECT

@@ -132,6 +132,13 @@ public sealed class IncidentRecorder : IIncidentRecorder {
                 .ConfigureAwait(false);
         }, "a discarded Checkpoint");
 
+    public Task WritebackPositionLostAsync(string message, CancellationToken cancellationToken = default) =>
+        Guarded(async () => {
+            var now = _time.GetUtcNow();
+            await Open(RunDirection.Writeback, IncidentKind.WritebackPositionLost, message, now, now, cancellationToken)
+                .ConfigureAwait(false);
+        }, "a lost Writeback Position");
+
     public Task StartedAsync(CancellationToken cancellationToken = default) =>
         Guarded(async () => {
             var now = _time.GetUtcNow();

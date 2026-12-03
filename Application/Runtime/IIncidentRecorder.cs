@@ -15,6 +15,11 @@ public interface IIncidentRecorder {
     /// <summary>Records that Salesforce rejected a Checkpoint and the changes since it are lost.</summary>
     Task CheckpointDiscardedAsync(string message, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Records that the Target Database discarded changes Writeback had not read, so they were never written back.
+    /// </summary>
+    Task WritebackPositionLostAsync(string message, CancellationToken cancellationToken = default);
+
     Task StartedAsync(CancellationToken cancellationToken = default);
 
     Task StoppedAsync(CancellationToken cancellationToken = default);

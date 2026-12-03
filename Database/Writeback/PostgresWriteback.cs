@@ -33,6 +33,12 @@ public sealed class PostgresWriteback : IWritebackCapability {
     public const string PublicationName = "starpush_writeback";
     public const string SlotName = "starpush_writeback";
 
+    /// <summary>
+    /// Lag beyond this needs a look: the server keeps every change Writeback has not confirmed, so a reader far
+    /// behind is filling its disk.
+    /// </summary>
+    public const long LagAttentionBytes = 1L << 30;
+
     /// <summary>Postgres 16, as server_version_num reports it.</summary>
     private const int MinimumServerVersion = 160000;
 
@@ -240,6 +246,8 @@ public sealed class PostgresWriteback : IWritebackCapability {
 
     public async Task<IWritebackChangeStream> OpenStreamAsync(WritebackEndpoints endpoints,
         CancellationToken cancellationToken = default) {
+        await ThrowIfSlotLost(endpoints, cancellationToken).ConfigureAwait(false);
+
         var connection = new LogicalReplicationConnection(endpoints.ReplicationConnectionString);
         try {
             await connection.Open(cancellationToken).ConfigureAwait(false);
@@ -250,16 +258,44 @@ public sealed class PostgresWriteback : IWritebackCapability {
         return new Stream(connection);
     }
 
+    /// <summary>
+    /// A slot past <c>max_slot_wal_keep_size</c> is invalidated: the server dropped the changes it held, so it can
+    /// never be resumed from.
+    /// </summary>
+    private static async Task ThrowIfSlotLost(WritebackEndpoints endpoints, CancellationToken cancellationToken) {
+        await using var connection = await OpenAsync(endpoints.ReplicationConnectionString, cancellationToken).ConfigureAwait(false);
+        var walStatus = await connection.ExecuteScalarAsync<string?>(new CommandDefinition(
+            "SELECT wal_status FROM pg_replication_slots WHERE slot_name = @Slot",
+            new { Slot = SlotName }, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        if (walStatus == "lost") {
+            throw new WritebackPositionLostException(
+                $"Postgres invalidated the replication slot {SlotName}: Writeback fell further behind than max_slot_wal_keep_size allows, " +
+                "so the server dropped changes it had not read yet. Those changes were not written back to Salesforce.");
+        }
+    }
+
     public IRepository CreateTaggedRepository(string connectionString) =>
         new TaggedPostgresRepository(_loggerFactory.CreateLogger<TaggedPostgresRepository>(), connectionString, _debugQuery);
 
-    public async Task<long?> GetLagBytesAsync(WritebackEndpoints endpoints, CancellationToken cancellationToken = default) {
+    public async Task<WritebackLag?> GetLagAsync(WritebackEndpoints endpoints, CancellationToken cancellationToken = default) {
         await using var connection = await OpenAsync(endpoints.ReplicationConnectionString, cancellationToken).ConfigureAwait(false);
-        return await connection.ExecuteScalarAsync<long?>(new CommandDefinition(@"
+        var bytes = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(@"
             SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)::bigint
             FROM pg_replication_slots WHERE slot_name = @Slot",
             new { Slot = SlotName }, cancellationToken: cancellationToken)).ConfigureAwait(false);
+        return bytes is null ? null : LagOf(bytes.Value);
     }
+
+    /// <summary>The lag <paramref name="bytes"/> behind, with a warning past <see cref="LagAttentionBytes"/>.</summary>
+    public static WritebackLag LagOf(long bytes) => new() {
+        Bytes = bytes,
+        Warning = bytes > LagAttentionBytes
+            ? new WritebackLagWarning(
+                $"{bytes / (1024 * 1024)} MB behind the Target Database",
+                $"Writeback is {bytes / (1024 * 1024)} MB behind the Target Database, which keeps every change until Writeback has sent it.",
+                "Check that Writeback is running and Salesforce is reachable. Setting max_slot_wal_keep_size on the server caps how much it keeps.")
+            : null
+    };
 
     public async Task<string?> ProveReplicationCredentialAsync(string replicationConnectionString,
         CancellationToken cancellationToken = default) {
@@ -364,7 +400,7 @@ public sealed class PostgresWriteback : IWritebackCapability {
                         break;
 
                     case CommitMessage commit:
-                        var position = new WritebackPosition((ulong)commit.TransactionEndLsn);
+                        var position = new WritebackPosition(commit.TransactionEndLsn.ToString());
                         if (ours || changes is not { Count: > 0 }) {
                             // Nothing to send, so nothing to wait for: let the server release it straight away.
                             await ConfirmAsync(position, cancellationToken).ConfigureAwait(false);
@@ -378,7 +414,7 @@ public sealed class PostgresWriteback : IWritebackCapability {
         }
 
         public async Task ConfirmAsync(WritebackPosition position, CancellationToken cancellationToken = default) {
-            _connection.SetReplicationStatus(new NpgsqlLogSequenceNumber(position.Value));
+            _connection.SetReplicationStatus(NpgsqlLogSequenceNumber.Parse(position.Value));
             await _connection.SendStatusUpdate(cancellationToken).ConfigureAwait(false);
         }
 

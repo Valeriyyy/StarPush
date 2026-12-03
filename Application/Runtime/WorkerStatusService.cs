@@ -32,7 +32,7 @@ public sealed class WorkerStatusService : IWorkerStatusService {
                 State = _writeback.State,
                 Reason = _writeback.Reason,
                 LastAppliedAt = _writeback.LastAppliedAt,
-                LagBytes = _writeback.LagBytes
+                Lag = _writeback.Lag?.Warning?.Summary
             },
             RecentIncidents = await _incidents.ListSinceAsync(since, cancellationToken).ConfigureAwait(false),
             InboundFailures = await _inboundFailures.CountAsync(cancellationToken).ConfigureAwait(false),

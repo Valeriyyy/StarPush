@@ -47,7 +47,7 @@ export interface StageView {
 /** A Run State as the card shows it: the four Run States, plus the moment after startup before the first. */
 export type RunStateView = "starting" | "idle" | "blocked" | "running" | "retrying";
 export type RunDirection = "inbound" | "writeback";
-export type IncidentKind = "retrying" | "blocked" | "checkpointDiscarded" | "started" | "stopped";
+export type IncidentKind = "retrying" | "blocked" | "checkpointDiscarded" | "writebackPositionLost" | "started" | "stopped";
 
 /** The Overview's worker card. Also the answer of GET api/worker-status, which the card polls. */
 export interface WorkerStatusView {
@@ -78,8 +78,8 @@ export interface WritebackRunView {
     state: RunStateView;
     reason: string | null;
     lastAppliedAt: string | null;
-    /** Only when it is high enough to be worth a look. */
-    lagBytes: number | null;
+    /** How far behind, in a few words; only when it is worth a look. */
+    lag: string | null;
 }
 
 export interface IncidentView {

@@ -5,6 +5,7 @@ using Application.Targets;
 using Application.Writeback;
 using Database.Models;
 using Database.Repositories.Interfaces;
+using Database.Writeback;
 using Salesforce.Writeback;
 using StarPush.Telemetry;
 
@@ -152,6 +153,8 @@ public class WritebackWorker : BackgroundService {
             }
         } catch (OperationCanceledException) when (planScope.IsCancellationRequested && !stoppingToken.IsCancellationRequested) {
             _logger.LogInformation("Writeback configuration changed; re-planning");
+        } catch (WritebackPositionLostException ex) {
+            await StartAgainFromNow(ex, capability, endpoints, stoppingToken).ConfigureAwait(false);
         } catch (WritebackTransientException ex) {
             WritebackTelemetry.Retries.Add(1);
             await PauseAfter(ex, "Writeback paused by a failure that may pass; the unconfirmed changes are sent again in {Delay}s: {Reason}",
@@ -164,6 +167,24 @@ public class WritebackWorker : BackgroundService {
         } finally {
             await planScope.CancelAsync().ConfigureAwait(false);
             await watch.ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// The database discarded changes Writeback had not read. They are gone for good, so rather than stop until
+    /// someone switches Two-way off and on, this says so in an Incident and takes the setup down; the next run
+    /// arms afresh and reads from now (ADR 0008). The inbound side does the same with a rejected Checkpoint.
+    /// </summary>
+    private async Task StartAgainFromNow(WritebackPositionLostException ex, IWritebackCapability capability,
+        WritebackEndpoints endpoints, CancellationToken stoppingToken) {
+        _logger.LogCritical(ex, "The Writeback Position was lost; changes since it were not written back. Starting again from now: {Reason}",
+            ex.Message);
+        await _incidents.WritebackPositionLostAsync(ex.Message, stoppingToken).ConfigureAwait(false);
+        try {
+            await capability.DisarmAsync(endpoints, stoppingToken).ConfigureAwait(false);
+        } catch (Exception disarm) when (disarm is not OperationCanceledException) {
+            await PauseAfter(disarm, "Could not reset Writeback after losing its position; retrying in {Delay}s: {Reason}",
+                stoppingToken).ConfigureAwait(false);
         }
     }
 
@@ -194,7 +215,7 @@ public class WritebackWorker : BackgroundService {
         try {
             while (!cancellationToken.IsCancellationRequested) {
                 try {
-                    _health.Lag(await plan.Capability!.GetLagBytesAsync(plan.Endpoints!, cancellationToken).ConfigureAwait(false));
+                    _health.SetLag(await plan.Capability!.GetLagAsync(plan.Endpoints!, cancellationToken).ConfigureAwait(false));
                 } catch (Exception ex) when (ex is not OperationCanceledException) {
                     _logger.LogDebug(ex, "Could not measure the Writeback lag");
                 }

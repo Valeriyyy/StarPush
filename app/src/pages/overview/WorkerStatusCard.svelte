@@ -6,7 +6,7 @@
     import { onMount } from "svelte";
     import { getJson } from "../../lib/api/client";
     import type { WorkerStatusView } from "../../lib/types/views";
-    import { ago, bytes, directionLabel, duration, inTime, incidentKindLabel, runStateMeta, time } from "../../lib/utils/run";
+    import { ago, directionLabel, duration, inTime, incidentKindLabel, runStateMeta, time } from "../../lib/utils/run";
 
     let { status = $bindable(), focus = false, class: klass = "" }:
         { status: WorkerStatusView; focus?: boolean; class?: string } = $props();
@@ -110,8 +110,8 @@
             <div class="space-y-2">
                 <div class="flex flex-wrap items-center gap-2">
                     <span class={["badge gap-1", wm.badge]}><wm.icon class="size-3" />{wm.label}</span>
-                    {#if writeback.lagBytes !== null}
-                        <span class="text-xs text-warning-700-300">{bytes(writeback.lagBytes)} behind the Target Database</span>
+                    {#if writeback.lag !== null}
+                        <span class="text-xs text-warning-700-300">{writeback.lag}</span>
                     {/if}
                 </div>
                 {#if writeback.reason && writeback.state !== "running"}

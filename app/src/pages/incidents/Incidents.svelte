@@ -10,7 +10,7 @@
 
     const tone = (i: IncidentView) =>
         i.endedAt === null ? "border-warning-500" :
-        i.kind === "checkpointDiscarded" ? "border-error-500" :
+        i.kind === "checkpointDiscarded" || i.kind === "writebackPositionLost" ? "border-error-500" :
         i.kind === "started" || i.kind === "stopped" ? "border-surface-200-800" : "border-surface-300-700";
 </script>
 

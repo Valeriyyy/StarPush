@@ -162,7 +162,7 @@ public class PostgresWritebackTests {
             $"SELECT EXISTS (SELECT 1 FROM pg_replication_slots WHERE slot_name = '{PostgresWriteback.SlotName}')"));
         Assert.False(await connection.ExecuteScalarAsync<bool>(
             $"SELECT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = '{PostgresWriteback.PublicationName}')"));
-        Assert.Null(await scratch.Writeback.GetLagBytesAsync(scratch.Endpoints, Ct));
+        Assert.Null(await scratch.Writeback.GetLagAsync(scratch.Endpoints, Ct));
     }
 
     [Fact]

@@ -122,9 +122,7 @@ public sealed record StageView(
         StageReason.WritebackFailuresOpen when stage is BindingsStage { WritebackFailures: var n } => (
             $"Salesforce refused {Plural(n, "change")} written back from the Target Database.",
             "Open Bindings to see Salesforce's reason for each. Fix the row and Retry it, or Dismiss it."),
-        StageReason.WritebackLagging when stage is BindingsStage { WritebackLagBytes: { } lag } => (
-            $"Writeback is {lag / (1024 * 1024)} MB behind the Target Database, which keeps every change until Writeback has sent it.",
-            "Check that Writeback is running and Salesforce is reachable. Setting max_slot_wal_keep_size on the server caps how much it keeps."),
+        StageReason.WritebackLagging when stage is BindingsStage { WritebackLagWarning: { } lag } => (lag.Why, lag.Fix),
         StageReason.WritebackBlocked when stage is BindingsStage { WritebackBlockedReason: var why } => (
             $"A Binding is Two-way, but Writeback cannot run: {why}",
             "Fix what it names on the Target Connection page; Writeback starts without a restart."),

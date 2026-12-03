@@ -3,6 +3,7 @@ using Application.Runtime;
 using Application.Writeback;
 using Database.Models;
 using Database.Repositories.Interfaces;
+using Database.Writeback;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -331,13 +332,26 @@ public class PipelineStatusServiceTests {
         WithEverythingOk();
         WithBindings(active: 2);
         _writeback.Set(RunState.Running);
-        _writeback.Lag(WritebackHealth.LagAttentionBytes + 1);
+        var warning = new WritebackLagWarning("far behind", "Writeback is far behind.", "Catch up.");
+        _writeback.SetLag(new WritebackLag { Bytes = 1, Warning = warning });
 
         var status = await Status();
 
         Assert.Equal(StageStatus.NeedsAttention, status.Bindings.Status);
         Assert.Equal([StageReason.WritebackLagging], status.Bindings.Reasons);
-        Assert.Equal(WritebackHealth.LagAttentionBytes + 1, status.Bindings.WritebackLagBytes);
+        Assert.Equal(warning, status.Bindings.WritebackLagWarning);
+    }
+
+    [Fact]
+    public async Task AWritebackReaderBehindButWithoutAWarning_IsFine() {
+        WithEverythingOk();
+        WithBindings(active: 2);
+        _writeback.Set(RunState.Running);
+        _writeback.SetLag(new WritebackLag { Bytes = long.MaxValue });
+
+        var status = await Status();
+
+        Assert.DoesNotContain(StageReason.WritebackLagging, status.Bindings.Reasons);
     }
 
     [Fact]
