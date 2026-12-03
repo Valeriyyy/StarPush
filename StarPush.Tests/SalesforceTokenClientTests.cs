@@ -8,14 +8,14 @@ using System.Security.Cryptography;
 namespace StarPush.Tests;
 
 /// <summary>
-/// Covers the token provider against a fake token endpoint: caching, the two identities, and whether the
+/// Covers the token client against a fake token endpoint: caching, the two identities, and whether the
 /// connection's state is told the truth about what happened.
 /// </summary>
 /// <remarks>
 /// No test here reaches a real Salesforce org. A test only one person can run will rot, and the things worth
 /// pinning — which identity got which token, whether a failure was recorded — are all observable locally.
 /// </remarks>
-public class SalesforceTokenProviderTests {
+public class SalesforceTokenClientTests {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static readonly RSA Key = RSA.Create(2048);
@@ -24,7 +24,7 @@ public class SalesforceTokenProviderTests {
     private readonly IOrgConnectionSource _connections = Substitute.For<IOrgConnectionSource>();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 8, 25, 12, 0, 0, TimeSpan.Zero));
 
-    public SalesforceTokenProviderTests() {
+    public SalesforceTokenClientTests() {
         _connections.GetConnectionAsync(Arg.Any<CancellationToken>()).Returns(new OrgConnectionDetails {
             ConsumerKey = "3MVG9key",
             AdministeringUsername = "admin@example.com",
@@ -35,8 +35,8 @@ public class SalesforceTokenProviderTests {
         });
     }
 
-    private SalesforceTokenProvider NewProvider() =>
-        new(_endpoint.Factory, _connections, NullLogger<SalesforceTokenProvider>.Instance, _time);
+    private SalesforceTokenClient NewProvider() =>
+        new(_endpoint.Factory, _connections, NullLogger<SalesforceTokenClient>.Instance, _time);
 
     [Fact]
     public async Task ASuccessfulExchange_ReturnsTheTokenAndRecordsTheDiscoveredOrg() {

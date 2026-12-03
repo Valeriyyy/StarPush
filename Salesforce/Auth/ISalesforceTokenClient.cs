@@ -1,6 +1,6 @@
 namespace Salesforce.Auth;
 
-public interface ISalesforceTokenProvider {
+public interface ISalesforceTokenClient {
     /// <summary>An access token for one identity, from cache when it is still good.</summary>
     Task<AuthToken> GetAuthToken(SalesforceIdentity identity, CancellationToken cancellationToken = default);
 

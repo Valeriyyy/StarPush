@@ -14,7 +14,7 @@ namespace Salesforce.Clients;
 /// inside a Metadata envelope. PATCH requires a complete Metadata object, never a partial one.
 /// Requires API version 47.0 or later (56.0 for filter expressions, 61.0 for EventType).
 /// </remarks>
-public sealed class SalesforceToolingClient : BaseSalesforceClient {
+public sealed class SalesforceToolingClient : SalesforceClientBase {
     private const string ChannelSObject = "PlatformEventChannel";
     private const string ChannelMemberSObject = "PlatformEventChannelMember";
 

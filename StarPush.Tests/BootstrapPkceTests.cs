@@ -24,12 +24,12 @@ public class BootstrapPkceTests {
 
     private readonly BootstrapTokenEndpoint _tokenEndpoint = new();
     private readonly BootstrapStateStore _states = new(TimeProvider.System);
-    private readonly BootstrapOAuthClient _client;
+    private readonly SalesforceBootstrapClient _client;
 
     public BootstrapPkceTests() {
         var factory = Substitute.For<IHttpClientFactory>();
-        factory.CreateClient(BootstrapOAuthClient.HttpClientName).Returns(_ => new HttpClient(_tokenEndpoint));
-        _client = new BootstrapOAuthClient(factory, NullLogger<BootstrapOAuthClient>.Instance);
+        factory.CreateClient(SalesforceBootstrapClient.HttpClientName).Returns(_ => new HttpClient(_tokenEndpoint));
+        _client = new SalesforceBootstrapClient(factory, NullLogger<SalesforceBootstrapClient>.Instance);
     }
 
     private static Dictionary<string, string> QueryOf(string url) =>

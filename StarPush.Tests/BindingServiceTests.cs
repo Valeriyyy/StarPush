@@ -32,7 +32,7 @@ public class BindingServiceTests {
     private readonly ITargetConnectionProvider _targetConnections;
     private readonly ITargetEngineCatalog _engines = Substitute.For<ITargetEngineCatalog>();
     private readonly IPlatformEventChannelRepository _channels = Substitute.For<IPlatformEventChannelRepository>();
-    private readonly IEntitySchemaProvider _entitySchemas = Substitute.For<IEntitySchemaProvider>();
+    private readonly ISalesforceSchemaClient _schemaClient = Substitute.For<ISalesforceSchemaClient>();
     private readonly IConfigurationChangeSignal _signal = Substitute.For<IConfigurationChangeSignal>();
     private readonly IOrgConnectionProvider _connections = Substitute.For<IOrgConnectionProvider>();
     private readonly ICheckpointRepository _checkpoints = Substitute.For<ICheckpointRepository>();
@@ -61,7 +61,7 @@ public class BindingServiceTests {
     }
 
     private BindingService NewService() =>
-        new(_meta, _avro, _targetConnections, _engines, _channels, _entitySchemas, _signal, _connections, _checkpoints,
+        new(_meta, _avro, _targetConnections, _engines, _channels, _schemaClient, _signal, _connections, _checkpoints,
             Substitute.For<Salesforce.Writeback.ISObjectDescriber>(), Substitute.For<IWritebackFailureRepository>(),
             new Application.Writeback.WritebackProcessor(Substitute.For<Salesforce.Writeback.ISalesforceRecordWriter>(),
                 Substitute.For<IWritebackFailureRepository>(), _time, NullLogger<Application.Writeback.WritebackProcessor>.Instance),
@@ -127,7 +127,7 @@ public class BindingServiceTests {
         ]);
         _target.Engine.Returns(TargetDatabaseEngine.Postgres);
         _target.GetTableMetadata("account", "salesforce", Arg.Any<CancellationToken>()).Returns(AccountTable());
-        _entitySchemas.GetSchemaForEntityAsync(Entity, Arg.Any<CancellationToken>()).Returns(AvroSchema());
+        _schemaClient.GetSchemaForEntityAsync(Entity, Arg.Any<CancellationToken>()).Returns(AvroSchema());
         _channels.GetMembersByBindingIdAsync(BindingId, Arg.Any<CancellationToken>()).Returns([Member(BindingId)]);
     }
 
@@ -137,7 +137,7 @@ public class BindingServiceTests {
         _channels.GetMemberByIdAsync(MemberId, Arg.Any<CancellationToken>()).Returns(Member());
         _channels.GetChannelByIdAsync(ChannelId, Arg.Any<CancellationToken>()).Returns(Channel(channelType));
         _target.GetTableMetadata("account", schemaName, Arg.Any<CancellationToken>()).Returns(AccountTable(schemaName));
-        _entitySchemas.GetSchemaForEntityAsync(Entity, Arg.Any<CancellationToken>()).Returns(AvroSchema());
+        _schemaClient.GetSchemaForEntityAsync(Entity, Arg.Any<CancellationToken>()).Returns(AvroSchema());
         _meta.CreateNewSchemaWithAvroLink(Arg.Any<CDCSchema>(), Arg.Any<int>())
             .Returns(call => Binding(((CDCSchema)call[0]).BindingState));
         _avro.GetSchemaBySchemaIdAsync("SCHEMA_V1", Arg.Any<CancellationToken>()).Returns(AvroSchema());

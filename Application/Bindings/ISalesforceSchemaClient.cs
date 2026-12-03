@@ -10,7 +10,7 @@ namespace Application.Bindings;
 /// the host project alongside the generated protobuf types. Keeping it behind this seam is also what lets a
 /// second source of field detail — the REST describe — be layered in later without disturbing callers.
 /// </remarks>
-public interface IEntitySchemaProvider {
+public interface ISalesforceSchemaClient {
     /// <summary>
     /// Returns the current Avro Schema for an Entity, or null when Salesforce does not publish one.
     /// </summary>

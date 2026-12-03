@@ -7,9 +7,9 @@ using System.Text;
 
 namespace Salesforce.Clients;
 
-public class BaseSalesforceClient {
+public class SalesforceClientBase {
     protected readonly SalesforceConfig _config;
-    protected readonly ILogger<BaseSalesforceClient> _logger;
+    protected readonly ILogger<SalesforceClientBase> _logger;
     protected readonly IOrgConnectionSource _connections;
     protected readonly HttpClient _client;
 
@@ -17,8 +17,8 @@ public class BaseSalesforceClient {
         NullValueHandling = NullValueHandling.Ignore
     };
 
-    protected BaseSalesforceClient(HttpClient client, SalesforceConfig configuration,
-        ILogger<BaseSalesforceClient> logger, IOrgConnectionSource connections) {
+    protected SalesforceClientBase(HttpClient client, SalesforceConfig configuration,
+        ILogger<SalesforceClientBase> logger, IOrgConnectionSource connections) {
         _client = client;
         _config = configuration;
         _logger = logger;

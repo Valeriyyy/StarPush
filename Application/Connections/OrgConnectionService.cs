@@ -17,8 +17,8 @@ public sealed class OrgConnectionService : IOrgConnectionService {
     private readonly IOrgConnectionRepository _repository;
     private readonly IOrgConnectionProvider _provider;
     private readonly ISecretProtector _protector;
-    private readonly ISalesforceTokenProvider _tokenProvider;
-    private readonly IBootstrapOAuthClient _bootstrap;
+    private readonly ISalesforceTokenClient _tokenClient;
+    private readonly ISalesforceBootstrapClient _bootstrapClient;
     private readonly IBootstrapStateStore _stateStore;
     private readonly IOrgSelfConfigurator _selfConfigurator;
     private readonly IConfigurationChangeSignal _changeSignal;
@@ -28,15 +28,15 @@ public sealed class OrgConnectionService : IOrgConnectionService {
     private readonly TimeProvider _time;
 
     public OrgConnectionService(IOrgConnectionRepository repository, IOrgConnectionProvider provider,
-        ISecretProtector protector, ISalesforceTokenProvider tokenProvider, IBootstrapOAuthClient bootstrap,
+        ISecretProtector protector, ISalesforceTokenClient tokenClient, ISalesforceBootstrapClient bootstrapClient,
         IBootstrapStateStore stateStore, IOrgSelfConfigurator selfConfigurator,
         IConfigurationChangeSignal changeSignal, ITargetConnectionProvider targetConnections,
         IOptions<SalesforceConfig> config, ILogger<OrgConnectionService> logger, TimeProvider time) {
         _repository = repository;
         _provider = provider;
         _protector = protector;
-        _tokenProvider = tokenProvider;
-        _bootstrap = bootstrap;
+        _tokenClient = tokenClient;
+        _bootstrapClient = bootstrapClient;
         _stateStore = stateStore;
         _selfConfigurator = selfConfigurator;
         _changeSignal = changeSignal;
@@ -95,7 +95,7 @@ public sealed class OrgConnectionService : IOrgConnectionService {
         }
 
         _provider.Invalidate();
-        _tokenProvider.ClearCache();
+        _tokenClient.ClearCache();
         _changeSignal.Signal();
 
         _logger.LogInformation(
@@ -118,7 +118,7 @@ public sealed class OrgConnectionService : IOrgConnectionService {
         var request = _stateStore.Issue();
 
         return new BootstrapStartDTO {
-            AuthorizeUrl = _bootstrap.BuildAuthorizeUrl(SalesforceLoginHost.For(connection.IsSandbox),
+            AuthorizeUrl = _bootstrapClient.BuildAuthorizeUrl(SalesforceLoginHost.For(connection.IsSandbox),
                 connection.ConsumerKey, callbackUrl, request.State, request.CodeVerifier)
         };
     }
@@ -148,7 +148,7 @@ public sealed class OrgConnectionService : IOrgConnectionService {
 
         var consumerSecret = _protector.Unprotect(connection.BootstrapConsumerSecret);
 
-        var session = await _bootstrap.ExchangeCodeAsync(
+        var session = await _bootstrapClient.ExchangeCodeAsync(
             SalesforceLoginHost.For(connection.IsSandbox), connection.ConsumerKey, consumerSecret, callbackUrl,
             code, codeVerifier, cancellationToken).ConfigureAwait(false);
 
@@ -186,20 +186,20 @@ public sealed class OrgConnectionService : IOrgConnectionService {
     public async Task<OrgConnectionDTO> VerifyAsync(CancellationToken cancellationToken = default) {
         await RequireConnectionAsync(cancellationToken).ConfigureAwait(false);
 
-        _tokenProvider.ClearCache();
+        _tokenClient.ClearCache();
 
         try {
             // Both identities, because both are used in normal operation and both need pre-authorization.
             // Verifying only one leaves the other to fail later, during work the user is not watching.
-            await _tokenProvider.ForceRefreshAsync(SalesforceIdentity.RunAsUser, cancellationToken).ConfigureAwait(false);
-            await _tokenProvider.ForceRefreshAsync(SalesforceIdentity.AdministeringUser, cancellationToken).ConfigureAwait(false);
+            await _tokenClient.ForceRefreshAsync(SalesforceIdentity.RunAsUser, cancellationToken).ConfigureAwait(false);
+            await _tokenClient.ForceRefreshAsync(SalesforceIdentity.AdministeringUser, cancellationToken).ConfigureAwait(false);
 
             // Only now is the borrowed session surplus.
             await _repository.PurgeBootstrapSecretsAsync(cancellationToken).ConfigureAwait(false);
             _provider.Invalidate();
             _changeSignal.Signal();
         } catch (SalesforceOAuthException) {
-            // Already recorded onto the connection by the token provider, and the read model carries the raw
+            // Already recorded onto the connection by the token client, and the read model carries the raw
             // Salesforce text plus any translation. Rethrowing here would say the same thing twice.
             _provider.Invalidate();
         }
@@ -245,7 +245,7 @@ public sealed class OrgConnectionService : IOrgConnectionService {
 
         _provider.Invalidate();
         _targetConnections.Invalidate();
-        _tokenProvider.ClearCache();
+        _tokenClient.ClearCache();
         _changeSignal.Signal();
 
         return destroyed.ToPreviewDto();

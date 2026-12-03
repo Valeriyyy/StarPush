@@ -18,17 +18,17 @@ namespace Salesforce;
 /// </para>
 /// </remarks>
 public class SalesforceAuthHandler : DelegatingHandler {
-    private readonly ISalesforceTokenProvider _tokenProvider;
+    private readonly ISalesforceTokenClient _tokenClient;
 
     private const SalesforceIdentity Identity = SalesforceIdentity.AdministeringUser;
 
-    public SalesforceAuthHandler(ISalesforceTokenProvider tokenProvider) {
-        _tokenProvider = tokenProvider;
+    public SalesforceAuthHandler(ISalesforceTokenClient tokenClient) {
+        _tokenClient = tokenClient;
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
         async Task<HttpResponseMessage> SendWithTokenAsync() {
-            var token = await _tokenProvider.GetAuthToken(Identity, cancellationToken).ConfigureAwait(false);
+            var token = await _tokenClient.GetAuthToken(Identity, cancellationToken).ConfigureAwait(false);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
 
             return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -43,7 +43,7 @@ public class SalesforceAuthHandler : DelegatingHandler {
         // A 401 means the token was rejected, which for a JWT Bearer connection usually means the session
         // expired rather than that anything is wrong. Signing a fresh assertion is the whole remedy.
         response.Dispose();
-        await _tokenProvider.ForceRefreshAsync(Identity, cancellationToken).ConfigureAwait(false);
+        await _tokenClient.ForceRefreshAsync(Identity, cancellationToken).ConfigureAwait(false);
 
         return await SendWithTokenAsync().ConfigureAwait(false);
     }

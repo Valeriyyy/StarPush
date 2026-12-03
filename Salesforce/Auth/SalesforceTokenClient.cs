@@ -20,7 +20,7 @@ namespace Salesforce.Auth;
 /// at construction, so an edited connection takes effect without a restart.
 /// </para>
 /// </remarks>
-public sealed class SalesforceTokenProvider : ISalesforceTokenProvider {
+public sealed class SalesforceTokenClient : ISalesforceTokenClient {
     /// <summary>The named HttpClient used for token requests. Registered in the composition root.</summary>
     public const string HttpClientName = "SalesforceTokenEndpoint";
 
@@ -40,14 +40,14 @@ public sealed class SalesforceTokenProvider : ISalesforceTokenProvider {
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IOrgConnectionSource _connections;
-    private readonly ILogger<SalesforceTokenProvider> _logger;
+    private readonly ILogger<SalesforceTokenClient> _logger;
     private readonly TimeProvider _time;
 
     private readonly ConcurrentDictionary<SalesforceIdentity, CachedToken> _tokens = new();
     private readonly ConcurrentDictionary<SalesforceIdentity, SemaphoreSlim> _refreshLocks = new();
 
-    public SalesforceTokenProvider(IHttpClientFactory httpClientFactory, IOrgConnectionSource connections,
-        ILogger<SalesforceTokenProvider> logger, TimeProvider time) {
+    public SalesforceTokenClient(IHttpClientFactory httpClientFactory, IOrgConnectionSource connections,
+        ILogger<SalesforceTokenClient> logger, TimeProvider time) {
         _httpClientFactory = httpClientFactory;
         _connections = connections;
         _logger = logger;
@@ -111,7 +111,7 @@ public sealed class SalesforceTokenProvider : ISalesforceTokenProvider {
 
         AuthToken token;
         try {
-            token = await SalesforceTokenEndpoint.PostAsync(client, connection.LoginHost, [
+            token = await SalesforceOAuthClient.PostAsync(client, connection.LoginHost, [
                 new KeyValuePair<string, string>("grant_type", JwtAssertionFactory.GrantType),
                 new KeyValuePair<string, string>("assertion", assertion)
             ], connection.CertificateFingerprint, cancellationToken).ConfigureAwait(false);

@@ -4,7 +4,7 @@ using System.Net;
 namespace Salesforce.Auth;
 
 /// <inheritdoc />
-public sealed class BootstrapOAuthClient : IBootstrapOAuthClient {
+public sealed class SalesforceBootstrapClient : ISalesforceBootstrapClient {
     /// <summary>The named HttpClient used for Bootstrap requests.</summary>
     public const string HttpClientName = "SalesforceBootstrap";
 
@@ -15,9 +15,9 @@ public sealed class BootstrapOAuthClient : IBootstrapOAuthClient {
     public const string Scopes = "api refresh_token";
 
     private readonly IHttpClientFactory _httpClientFactory;
-    private readonly ILogger<BootstrapOAuthClient> _logger;
+    private readonly ILogger<SalesforceBootstrapClient> _logger;
 
-    public BootstrapOAuthClient(IHttpClientFactory httpClientFactory, ILogger<BootstrapOAuthClient> logger) {
+    public SalesforceBootstrapClient(IHttpClientFactory httpClientFactory, ILogger<SalesforceBootstrapClient> logger) {
         _httpClientFactory = httpClientFactory;
         _logger = logger;
     }
@@ -43,7 +43,7 @@ public sealed class BootstrapOAuthClient : IBootstrapOAuthClient {
 
         AuthToken token;
         try {
-            token = await SalesforceTokenEndpoint.PostAsync(client, host, [
+            token = await SalesforceOAuthClient.PostAsync(client, host, [
                 new KeyValuePair<string, string>("grant_type", "authorization_code"),
                 new KeyValuePair<string, string>("client_id", consumerKey),
                 new KeyValuePair<string, string>("client_secret", consumerSecret),

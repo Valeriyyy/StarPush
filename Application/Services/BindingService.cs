@@ -34,7 +34,7 @@ public class BindingService : IBindingService {
     private readonly ITargetConnectionProvider _target;
     private readonly ITargetEngineCatalog _engines;
     private readonly IPlatformEventChannelRepository _channels;
-    private readonly IEntitySchemaProvider _entitySchemas;
+    private readonly ISalesforceSchemaClient _schemaClient;
     private readonly IConfigurationChangeSignal _changeSignal;
     private readonly IOrgConnectionProvider _connections;
     private readonly ICheckpointRepository _checkpoints;
@@ -50,7 +50,7 @@ public class BindingService : IBindingService {
         ITargetConnectionProvider target,
         ITargetEngineCatalog engines,
         IPlatformEventChannelRepository channels,
-        IEntitySchemaProvider entitySchemas,
+        ISalesforceSchemaClient schemaClient,
         IConfigurationChangeSignal changeSignal,
         IOrgConnectionProvider connections,
         ICheckpointRepository checkpoints,
@@ -64,7 +64,7 @@ public class BindingService : IBindingService {
         _target = target;
         _engines = engines;
         _channels = channels;
-        _entitySchemas = entitySchemas;
+        _schemaClient = schemaClient;
         _changeSignal = changeSignal;
         _connections = connections;
         _checkpoints = checkpoints;
@@ -997,7 +997,7 @@ public class BindingService : IBindingService {
             return assessment;
         }
 
-        var avro = await _entitySchemas.GetSchemaForEntityAsync(binding.EntityName, cancellationToken).ConfigureAwait(false);
+        var avro = await _schemaClient.GetSchemaForEntityAsync(binding.EntityName, cancellationToken).ConfigureAwait(false);
         if (avro is null) {
             assessment.Issue($"No Avro Schema is available for {binding.EntityName}, so its fields cannot be checked.");
             return assessment;
@@ -1278,7 +1278,7 @@ public class BindingService : IBindingService {
             return result;
         }
 
-        var avro = await _entitySchemas.GetSchemaForEntityAsync(binding.EntityName, cancellationToken).ConfigureAwait(false);
+        var avro = await _schemaClient.GetSchemaForEntityAsync(binding.EntityName, cancellationToken).ConfigureAwait(false);
         if (avro is null) {
             result.Blockers.Add(
                 $"No Avro Schema is available for {binding.EntityName}, so its fields cannot be checked.");
@@ -1480,7 +1480,7 @@ public class BindingService : IBindingService {
         (await _meta.GetEntityMappedFieldsBySchemaId(bindingId).ConfigureAwait(false) ?? []).ToList();
 
     private async Task<IReadOnlyList<EntityField>> ReadEntityFields(string entityName, CancellationToken cancellationToken) {
-        var avro = await _entitySchemas.GetSchemaForEntityAsync(entityName, cancellationToken).ConfigureAwait(false)
+        var avro = await _schemaClient.GetSchemaForEntityAsync(entityName, cancellationToken).ConfigureAwait(false)
             ?? throw new ValidationException(
                 $"No Avro Schema is available for {entityName}. Salesforce publishes one once the entity is on a channel.");
 
@@ -1503,7 +1503,7 @@ public class BindingService : IBindingService {
     /// Finds the App Database row for an Entity's current Avro Schema, storing it if it is new.
     /// </summary>
     private async Task<int> ResolveAvroSchemaId(string entityName, CancellationToken cancellationToken) {
-        var avro = await _entitySchemas.GetSchemaForEntityAsync(entityName, cancellationToken).ConfigureAwait(false)
+        var avro = await _schemaClient.GetSchemaForEntityAsync(entityName, cancellationToken).ConfigureAwait(false)
             ?? throw new ValidationException(
                 $"No Avro Schema is available for {entityName}, so it cannot be bound to a table yet.");
 

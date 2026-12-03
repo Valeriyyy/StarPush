@@ -34,7 +34,7 @@ public class BindingServiceWritebackTests {
     private readonly ITargetConnectionProvider _targetConnections;
     private readonly ITargetEngineCatalog _engines = Substitute.For<ITargetEngineCatalog>();
     private readonly IPlatformEventChannelRepository _channels = Substitute.For<IPlatformEventChannelRepository>();
-    private readonly IEntitySchemaProvider _entitySchemas = Substitute.For<IEntitySchemaProvider>();
+    private readonly ISalesforceSchemaClient _schemaClient = Substitute.For<ISalesforceSchemaClient>();
     private readonly IConfigurationChangeSignal _signal = Substitute.For<IConfigurationChangeSignal>();
     private readonly ISObjectDescriber _describer = Substitute.For<ISObjectDescriber>();
     private readonly IWritebackFailureRepository _failures = Substitute.For<IWritebackFailureRepository>();
@@ -61,7 +61,7 @@ public class BindingServiceWritebackTests {
         _meta.GetSchemaById(BindingId).Returns(_ => _binding);
         _meta.GetEntityMappedFieldsBySchemaId(BindingId).Returns(_ => _mappings);
         _meta.GetWritebackDefaults(BindingId).Returns([]);
-        _entitySchemas.GetSchemaForEntityAsync(Entity, Arg.Any<CancellationToken>()).Returns(AvroSchema());
+        _schemaClient.GetSchemaForEntityAsync(Entity, Arg.Any<CancellationToken>()).Returns(AvroSchema());
         _channels.GetMembersByBindingIdAsync(BindingId, Arg.Any<CancellationToken>()).Returns([]);
         _describer.DescribeAsync("Account", Arg.Any<CancellationToken>()).Returns(AccountDescribe());
         _failures.ListAsync(Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns([]);
@@ -77,7 +77,7 @@ public class BindingServiceWritebackTests {
     }
 
     private BindingService NewService() =>
-        new(_meta, Substitute.For<IAvroSchemaRepository>(), _targetConnections, _engines, _channels, _entitySchemas,
+        new(_meta, Substitute.For<IAvroSchemaRepository>(), _targetConnections, _engines, _channels, _schemaClient,
             _signal, Substitute.For<IOrgConnectionProvider>(), Substitute.For<ICheckpointRepository>(), _describer,
             _failures, new WritebackProcessor(_salesforce, _failures, _time, NullLogger<WritebackProcessor>.Instance),
             _time, NullLogger<BindingService>.Instance);

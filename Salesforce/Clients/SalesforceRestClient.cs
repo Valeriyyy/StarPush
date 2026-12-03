@@ -12,7 +12,7 @@ namespace Salesforce.Clients;
 /// <summary>
 /// The Salesforce REST data API: Source Object describes, and the record writes Writeback makes.
 /// </summary>
-public class SalesforceRestClient : BaseSalesforceClient, ISalesforceRecordWriter, ISObjectDescriber {
+public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWriter, ISObjectDescriber {
 
     /// <summary>
     /// Sent on every Writeback call. Salesforce copies it into the <c>changeOrigin</c> of the change event the

@@ -11,7 +11,7 @@ namespace Salesforce.Auth;
 /// fields, but everything after that — the endpoint, reading the body, deciding whether Salesforce agreed,
 /// and translating the refusal — is identical, and had already begun to drift when it was written twice.
 /// </remarks>
-internal static class SalesforceTokenEndpoint {
+internal static class SalesforceOAuthClient {
     /// <summary>
     /// Exchanges a form for an access token.
     /// </summary>

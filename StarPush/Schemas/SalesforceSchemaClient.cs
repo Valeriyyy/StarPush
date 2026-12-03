@@ -18,7 +18,7 @@ namespace StarPush.Schemas;
 /// when Salesforce cannot be reached — a user configuring a mapping should not be blocked by a transient
 /// outage.
 /// </remarks>
-public sealed class PubSubEntitySchemaProvider : IEntitySchemaProvider {
+public sealed class SalesforceSchemaClient : ISalesforceSchemaClient {
 
     /// <summary>Long enough to keep the UI off the wire, short enough to notice a schema revision promptly.</summary>
     private static readonly TimeSpan LookupCacheDuration = TimeSpan.FromMinutes(5);
@@ -28,10 +28,10 @@ public sealed class PubSubEntitySchemaProvider : IEntitySchemaProvider {
     private readonly PubSub.PubSubClient _pubsubClient;
     private readonly IAvroSchemaRepository _avroSchemas;
     private readonly IMemoryCache _cache;
-    private readonly ILogger<PubSubEntitySchemaProvider> _logger;
+    private readonly ILogger<SalesforceSchemaClient> _logger;
 
-    public PubSubEntitySchemaProvider(PubSub.PubSubClient pubsubClient, IAvroSchemaRepository avroSchemas,
-        IMemoryCache cache, ILogger<PubSubEntitySchemaProvider> logger) {
+    public SalesforceSchemaClient(PubSub.PubSubClient pubsubClient, IAvroSchemaRepository avroSchemas,
+        IMemoryCache cache, ILogger<SalesforceSchemaClient> logger) {
         _pubsubClient = pubsubClient;
         _avroSchemas = avroSchemas;
         _cache = cache;

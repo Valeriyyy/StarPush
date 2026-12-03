@@ -123,7 +123,7 @@ builder.Services.AddSingleton<ISecretProtector>(sp => {
 builder.Services.AddSingleton<IOrgConnectionProvider, OrgConnectionProvider>();
 builder.Services.AddSingleton<IBootstrapStateStore, BootstrapStateStore>();
 builder.Services.AddSingleton<IOrgConnectionSource, StoredOrgConnectionSource>();
-builder.Services.AddSingleton<IBootstrapOAuthClient, BootstrapOAuthClient>();
+builder.Services.AddSingleton<ISalesforceBootstrapClient, SalesforceBootstrapClient>();
 // Self-Configuration rests on an assumption not yet proved against a real org — that an OAuth access token is
 // accepted as the Metadata API SessionHeader. Until it is, this stands in and tells the user what to do in
 // Setup by hand, which is the documented fallback for orgs that would refuse the deploy anyway.
@@ -155,18 +155,18 @@ builder.Services.AddTransient<IEventStrategy, UndeleteStrategy>();
 builder.Services.AddTransient<EventResolver>();
 
 builder.Services.AddSingleton<IConfigurationChangeSignal, ConfigurationChangeSignal>();
-builder.Services.AddScoped<IEntitySchemaProvider, PubSubEntitySchemaProvider>();
+builder.Services.AddScoped<ISalesforceSchemaClient, SalesforceSchemaClient>();
 builder.Services.AddScoped<IBindingService, BindingService>();
 builder.Services.AddScoped<IPlatformEventService, PlatformEventService>();
      
-builder.Services.AddSingleton<ISalesforceTokenProvider, SalesforceTokenProvider>();
+builder.Services.AddSingleton<ISalesforceTokenClient, SalesforceTokenClient>();
 builder.Services.AddTransient<SalesforceAuthHandler>();
 
 // Bare named clients: the token and authorize endpoints are on login/test.salesforce.com, which is derived
 // from the connection's production/sandbox flag rather than configured, and neither carries a bearer token.
-builder.Services.AddHttpClient(SalesforceTokenProvider.HttpClientName)
+builder.Services.AddHttpClient(SalesforceTokenClient.HttpClientName)
     .AddPolicyHandler(SalesforcePollyPolicies.RetryWithBackoff());
-builder.Services.AddHttpClient(BootstrapOAuthClient.HttpClientName)
+builder.Services.AddHttpClient(SalesforceBootstrapClient.HttpClientName)
     .AddPolicyHandler(SalesforcePollyPolicies.RetryWithBackoff());
 
 var salesforceConfig = config.GetSection(nameof(SalesforceConfig)).Get<SalesforceConfig>() ?? new SalesforceConfig();
@@ -178,12 +178,12 @@ builder.Services.AddGrpcClient<PubSub.PubSubClient>("SFPubSubClient", options =>
     // The stream runs as the Run-as User, whose permissions bound what it can see. The tenant id comes from
     // the Org Connection's discovered org id — it is not something the user is asked for, and it is not in
     // configuration any more.
-    var tokenProvider = serviceProvider.GetRequiredService<ISalesforceTokenProvider>();
+    var tokenClient = serviceProvider.GetRequiredService<ISalesforceTokenClient>();
     var connections = serviceProvider.GetRequiredService<IOrgConnectionProvider>();
 
     var connection = await connections.GetAsync().ConfigureAwait(false)
                      ?? throw new NoOrgConnectionException();
-    var authResponse = await tokenProvider.GetAuthToken(SalesforceIdentity.RunAsUser).ConfigureAwait(false);
+    var authResponse = await tokenClient.GetAuthToken(SalesforceIdentity.RunAsUser).ConfigureAwait(false);
 
     metadata.Add("accesstoken", authResponse.AccessToken!);
     metadata.Add("instanceurl", authResponse.InstanceUrl!);

@@ -4,7 +4,7 @@ namespace Salesforce.Auth;
 /// The Org Connection as this project needs it, with its one secret already decrypted.
 /// </summary>
 /// <remarks>
-/// Defined here, rather than the token provider taking the stored row directly, because this project
+/// Defined here, rather than the token client taking the stored row directly, because this project
 /// deliberately knows nothing about the App Database — the Application project implements
 /// <see cref="IOrgConnectionSource"/> over what is stored.
 /// </remarks>

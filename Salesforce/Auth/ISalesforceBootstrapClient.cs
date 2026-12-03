@@ -13,7 +13,7 @@ namespace Salesforce.Auth;
 /// application's own JWT credentials work.
 /// </para>
 /// </remarks>
-public interface IBootstrapOAuthClient {
+public interface ISalesforceBootstrapClient {
     /// <summary>
     /// The URL to send the Administering User's browser to, carrying the PKCE challenge for
     /// <paramref name="codeVerifier"/>.
