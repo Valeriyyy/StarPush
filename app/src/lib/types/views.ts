@@ -78,8 +78,8 @@ export interface WritebackRunView {
     state: RunStateView;
     reason: string | null;
     lastAppliedAt: string | null;
-    /** Only when it is high enough to be worth a look. */
-    lagBytes: number | null;
+    /** How far behind, in a few words; only when it is worth a look. */
+    lag: string | null;
 }
 
 export interface IncidentView {

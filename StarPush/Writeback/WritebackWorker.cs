@@ -194,7 +194,7 @@ public class WritebackWorker : BackgroundService {
         try {
             while (!cancellationToken.IsCancellationRequested) {
                 try {
-                    _health.Lag(await plan.Capability!.GetLagBytesAsync(plan.Endpoints!, cancellationToken).ConfigureAwait(false));
+                    _health.SetLag(await plan.Capability!.GetLagAsync(plan.Endpoints!, cancellationToken).ConfigureAwait(false));
                 } catch (Exception ex) when (ex is not OperationCanceledException) {
                     _logger.LogDebug(ex, "Could not measure the Writeback lag");
                 }

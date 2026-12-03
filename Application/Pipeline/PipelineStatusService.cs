@@ -154,8 +154,9 @@ public sealed class PipelineStatusService : IPipelineStatusService {
         if (writebackFailures > 0) {
             reasons.Add(StageReason.WritebackFailuresOpen);
         }
-        // The server keeps every change Writeback has not confirmed, so a reader far behind is filling its disk.
-        if (writeback.LagBytes > WritebackHealth.LagAttentionBytes) {
+        // What counts as too far behind is the engine's call: a filling disk on Postgres, a binary log about to be
+        // purged on MySQL.
+        if (writeback.Lag?.Warning is not null) {
             reasons.Add(StageReason.WritebackLagging);
         }
         if (writeback.State is RunState.Blocked) {
@@ -168,7 +169,7 @@ public sealed class PipelineStatusService : IPipelineStatusService {
             Reasons = reasons,
             Counts = counts,
             WritebackFailures = writebackFailures,
-            WritebackLagBytes = writeback.LagBytes,
+            WritebackLagWarning = writeback.Lag?.Warning,
             WritebackBlockedReason = writeback.State is RunState.Blocked ? writeback.Reason : null
         };
     }

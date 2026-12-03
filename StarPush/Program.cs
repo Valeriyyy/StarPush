@@ -238,7 +238,8 @@ builder.Services.AddSwaggerGen();
 var app = builder.Build();
 
 var writebackHealth = app.Services.GetRequiredService<WritebackHealth>();
-WritebackTelemetry.LagGauge(() => writebackHealth.LagBytes);
+WritebackTelemetry.LagGauge(() => writebackHealth.Lag?.Bytes);
+WritebackTelemetry.LagAgeGauge(() => writebackHealth.Lag?.Age);
 
 // Configure the HTTP request pipeline
 if (app.Environment.IsDevelopment()) {

@@ -44,7 +44,10 @@ public interface IWritebackCapability {
     /// </summary>
     Task DisarmAsync(WritebackEndpoints endpoints, CancellationToken cancellationToken = default);
 
-    /// <summary>Opens the change stream, resuming after the last confirmed position.</summary>
+    /// <summary>
+    /// Opens the change stream, resuming after the last confirmed position. Throws
+    /// <see cref="WritebackPositionLostException"/> (here or while reading) when that position is gone.
+    /// </summary>
     Task<IWritebackChangeStream> OpenStreamAsync(WritebackEndpoints endpoints, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -53,8 +56,8 @@ public interface IWritebackCapability {
     /// </summary>
     IRepository CreateTaggedRepository(string connectionString);
 
-    /// <summary>How far the reader is behind the database, in bytes; null when nothing is armed.</summary>
-    Task<long?> GetLagBytesAsync(WritebackEndpoints endpoints, CancellationToken cancellationToken = default);
+    /// <summary>How far the reader is behind the database, and whether that needs a look; null when nothing is armed.</summary>
+    Task<WritebackLag?> GetLagAsync(WritebackEndpoints endpoints, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Proves a Replication Credential: it logs in, may read changes, and the server can do Two-way. Returns

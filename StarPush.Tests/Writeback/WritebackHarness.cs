@@ -134,10 +134,10 @@ internal sealed class WritebackHarness {
 
     #region Scripting changes
 
-    private static ulong _position;
+    private static long _position;
 
     public static ChangeTransaction Transaction(params RowChange[] changes) =>
-        new() { Changes = changes, Position = new WritebackPosition(Interlocked.Increment(ref _position)) };
+        new() { Changes = changes, Position = new WritebackPosition(Interlocked.Increment(ref _position).ToString()) };
 
     public static Dictionary<string, object?> Row(params (string Column, object? Value)[] values) =>
         values.ToDictionary(v => v.Column, v => v.Value);

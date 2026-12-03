@@ -124,13 +124,13 @@ public class OverviewViewTests {
     }
 
     [Theory]
-    [InlineData(1024L, null)]
-    [InlineData(WritebackHealth.LagAttentionBytes + 1, WritebackHealth.LagAttentionBytes + 1)]
-    public void WritebacksLag_IsShownOnlyWhenItIsHigh(long lag, long? shown) {
+    [InlineData(null)]
+    [InlineData("1024 MB behind the Target Database")]
+    public void WritebacksLag_IsShownAsTheEngineWordedIt(string? lag) {
         var view = View(Pipeline(), Worker(Inbound(RunState.Running, lastHeardAt: Now),
-            new WritebackRun { State = RunState.Running, LagBytes = lag }));
+            new WritebackRun { State = RunState.Running, Lag = lag }));
 
-        Assert.Equal(shown, view.WorkerStatus.Writeback!.LagBytes);
+        Assert.Equal(lag, view.WorkerStatus.Writeback!.Lag);
     }
 
     [Fact]

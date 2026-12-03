@@ -36,5 +36,11 @@ public static class WritebackTelemetry {
     public static ObservableGauge<long> LagGauge(Func<long?> lagBytes) => Meter.CreateObservableGauge<long>(
         "starpush.writeback.lag",
         () => lagBytes() is { } bytes ? [new Measurement<long>(bytes)] : Array.Empty<Measurement<long>>(),
-        "By", "How far Writeback is behind the Target Database");
+        "By", "How far Writeback is behind the Target Database (engines that measure it in bytes, e.g. Postgres)");
+
+    /// <summary>Registered by the host once, reading the Writeback health it is given.</summary>
+    public static ObservableGauge<double> LagAgeGauge(Func<TimeSpan?> age) => Meter.CreateObservableGauge<double>(
+        "starpush.writeback.lag.age",
+        () => age() is { } a ? [new Measurement<double>(a.TotalSeconds)] : Array.Empty<Measurement<double>>(),
+        "s", "How old the oldest change Writeback has not confirmed is (engines that measure it in time, e.g. MySQL)");
 }
