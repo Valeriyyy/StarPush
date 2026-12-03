@@ -7,13 +7,13 @@ public class DbAvroSchema {
     public int Id { get; set; }
     
     [Column("schema_id")]
-    public string SchemaId { get; set; }
+    public required string SchemaId { get; set; }
     
     [Column("record_name")]
-    public string RecordName { get; set; }
+    public required string RecordName { get; set; }
     
     [Column("schema_json")]
-    public string SchemaJson { get; set; }
+    public required string SchemaJson { get; set; }
     
     [Column("date_created")]
     public DateTime DateCreated { get; set; }

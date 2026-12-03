@@ -523,7 +523,8 @@ public class BindingServiceWritebackTests {
         _target.GetRowByKey("salesforce.account", "id", "7", Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["id"] = 7, ["sf_id"] = null, ["phone"] = "+15550100" });
         _salesforce.UpsertAsync("Account", "Row_Key__c", Arg.Any<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(),
-            Arg.Any<CancellationToken>()).Returns([new RecordSaveResult { Success = true, Created = true, Id = "001000000000009AAA" }]);
+            Arg.Any<CancellationToken>()).Returns([new RecordSaveResult { Success = true, Created = true,
+                Id = "001000000000009AAA" }]);
 
         var outcome = await NewService().RetryWritebackFailureAsync(FailureId, Ct);
 
@@ -552,7 +553,8 @@ public class BindingServiceWritebackTests {
         ArrangeFailure(keyValue: null, salesforceId: "001000000000001AAA");
         _target.GetRowByKey("salesforce.account", "sf_id", "001000000000001AAA", Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["id"] = null, ["sf_id"] = "001000000000001AAA", ["phone"] = "1" });
-        _salesforce.UpdateAsync("Account", Arg.Any<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(), Arg.Any<CancellationToken>())
+        _salesforce.UpdateAsync("Account", Arg.Any<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(),
+            Arg.Any<CancellationToken>())
             .Returns([new RecordSaveResult { Success = true, Id = "001000000000001AAA" }]);
 
         var outcome = await NewService().RetryWritebackFailureAsync(FailureId, Ct);
@@ -565,7 +567,8 @@ public class BindingServiceWritebackTests {
         ArrangeFailure();
         _target.GetRowByKey("salesforce.account", "id", "7", Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["id"] = 7, ["sf_id"] = null, ["phone"] = "still bad" });
-        _salesforce.UpsertAsync(default!, default!, default!, default).ReturnsForAnyArgs([new RecordSaveResult {
+        _salesforce.UpsertAsync(default!, default!, default!,
+            Arg.Any<CancellationToken>()).ReturnsForAnyArgs([new RecordSaveResult {
             Success = false, Errors = [new RecordError { StatusCode = "FIELD_CUSTOM_VALIDATION_EXCEPTION", Message = "Phone must be E.164" }]
         }]);
 
@@ -582,14 +585,14 @@ public class BindingServiceWritebackTests {
         ArrangeFailure();
         _target.GetRowByKey("salesforce.account", "id", "7", Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, object?> { ["id"] = 7, ["sf_id"] = null, ["phone"] = "1" });
-        _salesforce.UpsertAsync(default!, default!, default!, default)
+        _salesforce.UpsertAsync(default!, default!, default!, Arg.Any<CancellationToken>())
             .ReturnsForAnyArgs<IReadOnlyList<RecordSaveResult>>(_ => throw new SalesforceTransientException("Salesforce answered 503"));
 
         var outcome = await NewService().RetryWritebackFailureAsync(FailureId, Ct);
 
         Assert.Equal("Failed", outcome.Outcome);
         Assert.Contains("503", outcome.Message);
-        await _failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
+        await _failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, Arg.Any<CancellationToken>());
         await _failures.DidNotReceive().DeleteAsync(FailureId, Arg.Any<CancellationToken>());
     }
 

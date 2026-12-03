@@ -62,7 +62,8 @@ public class BootstrapCallbackTests {
         Assert.Equal(NoticeKind.Error, notice?.Kind);
         Assert.Contains("access_denied", notice!.Message);
         Assert.Contains("end-user denied authorization", notice.Message);
-        await _connections.DidNotReceiveWithAnyArgs().CompleteBootstrapAsync(default!, default!, default);
+        await _connections.DidNotReceiveWithAnyArgs().CompleteBootstrapAsync(default!, default!,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]

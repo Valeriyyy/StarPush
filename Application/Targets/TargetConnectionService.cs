@@ -8,6 +8,7 @@ using Database.Writeback;
 using DTO;
 using Microsoft.Extensions.Logging;
 using System.ComponentModel.DataAnnotations;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Application.Targets;
 
@@ -63,7 +64,7 @@ public sealed class TargetConnectionService : ITargetConnectionService {
             // Without Bindings there is nothing a different database could silently break, so this is an
             // edit. With any, it is a repoint, which previews what it destroys. See docs/adr/0004.
             _ = await _repository.UpsertUnlessBoundAsync(model, cancellationToken).ConfigureAwait(false)
-                ?? throw new TargetConnectionIdentityChangedException(existing.Identity, model.Identity);
+                ?? throw new TargetConnectionIdentityChangedException(existing!.Identity, model.Identity);
         } else {
             await _repository.UpsertAsync(model, cancellationToken).ConfigureAwait(false);
         }
@@ -360,6 +361,7 @@ public sealed class TargetConnectionService : ITargetConnectionService {
         }
     }
 
+    [return: NotNullIfNotNull(nameof(password))]
     private string? Protect(string? password) => password is null ? null : _protector.Protect(password);
 
     private SecretProtectionDTO DescribeSecretProtection(TargetConnection? connection) {

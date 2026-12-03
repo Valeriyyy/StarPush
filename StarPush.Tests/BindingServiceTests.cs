@@ -344,7 +344,8 @@ public class BindingServiceTests {
         await NewService().CreateBindingAsync(MemberId,
             new CreateBindingDTO { TargetSchema = "salesforce", TargetTable = "account" }, Ct);
 
-        await _target.DidNotReceive().Upsert(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Dictionary<string, object>>(), Arg.Any<CancellationToken>());
+        await _target.DidNotReceive().Upsert(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Dictionary<string,
+            object>>(), Arg.Any<CancellationToken>());
         await _target.DidNotReceive().Update(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<List<string>>(), Arg.Any<Dictionary<string, object>>());
         await _target.DidNotReceive().Delete(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<List<string>>());
     }
@@ -1226,7 +1227,7 @@ public class BindingServiceTests {
         await NewService().ClearPrimaryChannelAsync(Ct);
 
         await _channels.Received(1).ClearPrimaryChannelAsync(Arg.Any<CancellationToken>());
-        await _checkpoints.DidNotReceiveWithAnyArgs().DiscardAsync(default, default, default);
+        await _checkpoints.DidNotReceiveWithAnyArgs().DiscardAsync(default, default, Arg.Any<CancellationToken>());
         await _meta.DidNotReceiveWithAnyArgs().SetBindingState(default, default);
         _signal.Received().Signal();
     }
@@ -1269,7 +1270,7 @@ public class BindingServiceTests {
         await NewService().SetPrimaryChannelAsync(new SetPrimaryChannelDTO { ChannelId = ChannelId }, Ct);
 
         await _channels.Received(1).SetPrimaryChannelAsync(ChannelId, Arg.Any<CancellationToken>());
-        await _checkpoints.DidNotReceiveWithAnyArgs().DiscardAsync(default, default, default);
+        await _checkpoints.DidNotReceiveWithAnyArgs().DiscardAsync(default, default, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1296,7 +1297,8 @@ public class BindingServiceTests {
         await _checkpoints.Received(1).DiscardAsync(ChannelId, expected, Arg.Any<CancellationToken>());
         await _channels.Received(1).SetPrimaryChannelAsync(ChannelId, Arg.Any<CancellationToken>());
         // The one-time choice leaves the Channel's own Starting Point alone.
-        await _channels.DidNotReceiveWithAnyArgs().SetStartingPointAsync(default, default, default);
+        await _channels.DidNotReceiveWithAnyArgs().SetStartingPointAsync(default, default,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1306,7 +1308,7 @@ public class BindingServiceTests {
 
         await NewService().SetPrimaryChannelAsync(new SetPrimaryChannelDTO { ChannelId = ChannelId, Start = "Earliest" }, Ct);
 
-        await _checkpoints.DidNotReceiveWithAnyArgs().DiscardAsync(default, default, default);
+        await _checkpoints.DidNotReceiveWithAnyArgs().DiscardAsync(default, default, Arg.Any<CancellationToken>());
         await _channels.Received(1).SetPrimaryChannelAsync(ChannelId, Arg.Any<CancellationToken>());
     }
 
@@ -1351,7 +1353,8 @@ public class BindingServiceTests {
 
         await NewService().SetStartingPointAsync(ChannelId, new SetStartingPointDTO { StartingPoint = "Earliest" }, Ct);
 
-        await _channels.Received(1).SetStartingPointAsync(ChannelId, StartingPoint.Earliest, Arg.Any<CancellationToken>());
+        await _channels.Received(1).SetStartingPointAsync(ChannelId, StartingPoint.Earliest,
+            Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -1364,7 +1367,8 @@ public class BindingServiceTests {
         await Assert.ThrowsAsync<ValidationException>(() => NewService().SetStartingPointAsync(
             ChannelId, new SetStartingPointDTO { StartingPoint = startingPoint }, Ct));
 
-        await _channels.DidNotReceiveWithAnyArgs().SetStartingPointAsync(default, default, default);
+        await _channels.DidNotReceiveWithAnyArgs().SetStartingPointAsync(default, default,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -161,9 +161,11 @@ public class WorkerStreamingTests {
         await harness.RunUntil(subscription);
 
         Received.InOrder(() => {
-            harness.Target.Upsert(Table, KeyColumn, Arg.Is<Dictionary<string, object>>(d => (string)d[KeyColumn] == "001A"), Arg.Any<CancellationToken>());
+            harness.Target.Upsert(Table, KeyColumn, Arg.Is<Dictionary<string,
+                object>>(d => (string)d[KeyColumn] == "001A"), Arg.Any<CancellationToken>());
             harness.Checkpoints.SaveAsync(ChannelId, IsReplayId(1), Arg.Any<CancellationToken>());
-            harness.Target.Upsert(Table, KeyColumn, Arg.Is<Dictionary<string, object>>(d => (string)d[KeyColumn] == "001B"), Arg.Any<CancellationToken>());
+            harness.Target.Upsert(Table, KeyColumn, Arg.Is<Dictionary<string,
+                object>>(d => (string)d[KeyColumn] == "001B"), Arg.Any<CancellationToken>());
             harness.Checkpoints.SaveAsync(ChannelId, IsReplayId(2), Arg.Any<CancellationToken>());
         });
     }
@@ -185,7 +187,8 @@ public class WorkerStreamingTests {
 
         await harness.RunUntil(subscription);
 
-        await harness.Target.Received(1).Upsert(Table, KeyColumn, Arg.Any<Dictionary<string, object>>(), Arg.Any<CancellationToken>());
+        await harness.Target.Received(1).Upsert(Table, KeyColumn, Arg.Any<Dictionary<string, object>>(),
+            Arg.Any<CancellationToken>());
         await harness.Checkpoints.Received(1).SaveAsync(ChannelId, IsReplayId(3), Arg.Any<CancellationToken>());
     }
 
@@ -198,7 +201,7 @@ public class WorkerStreamingTests {
 
         await harness.RunUntil(() => harness.PubSub.WaitForSubscriptionsAsync(2));
 
-        await harness.Checkpoints.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default);
+        await harness.Checkpoints.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -214,7 +217,7 @@ public class WorkerStreamingTests {
 
         await harness.RunUntil(() => harness.PubSub.WaitForSubscriptionsAsync(2));
 
-        await harness.Checkpoints.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default);
+        await harness.Checkpoints.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -228,7 +231,8 @@ public class WorkerStreamingTests {
 
         await harness.RunUntil(subscription);
 
-        await harness.Target.Received(2).Upsert(Table, KeyColumn, Arg.Any<Dictionary<string, object>>(), Arg.Any<CancellationToken>());
+        await harness.Target.Received(2).Upsert(Table, KeyColumn, Arg.Any<Dictionary<string, object>>(),
+            Arg.Any<CancellationToken>());
         await harness.Checkpoints.Received(1).SaveAsync(ChannelId, IsReplayId(2), Arg.Any<CancellationToken>());
         Assert.Contains(harness.Log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("Sales__chn"));
     }
@@ -284,7 +288,8 @@ public class WorkerStreamingTests {
         await harness.RunUntil(recovered);
 
         Assert.Equal(GrpcClient.ReplayPreset.Earliest, recovered.Requests[0].ReplayPreset);
-        await harness.Checkpoints.Received(1).DiscardAsync(ChannelId, Database.Models.StartingPoint.Earliest, Arg.Any<CancellationToken>());
+        await harness.Checkpoints.Received(1).DiscardAsync(ChannelId, Database.Models.StartingPoint.Earliest,
+            Arg.Any<CancellationToken>());
         await harness.Checkpoints.Received(1).SaveAsync(ChannelId, IsReplayId(9), Arg.Any<CancellationToken>());
         Assert.Contains(harness.Log.Entries, e => e.Level == LogLevel.Critical
             && e.Message.Contains("Sales__chn") && e.Message.Contains("80"));

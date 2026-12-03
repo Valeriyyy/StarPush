@@ -56,7 +56,7 @@ public class WorkerInboundFailureTests {
 
         Assert.Equal(2, harness.Health.EventsApplied);
         Assert.True(harness.Health.LastAppliedAt >= before);
-        await harness.Failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
+        await harness.Failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -68,7 +68,8 @@ public class WorkerInboundFailureTests {
 
         await harness.RunUntil(subscription);
 
-        await harness.Target.Received(1).Upsert(Table, KeyColumn, Arg.Any<Dictionary<string, object>>(), Arg.Any<CancellationToken>());
+        await harness.Target.Received(1).Upsert(Table, KeyColumn, Arg.Any<Dictionary<string, object>>(),
+            Arg.Any<CancellationToken>());
         await harness.Checkpoints.Received(1).SaveAsync(ChannelId, IsReplayId(3), Arg.Any<CancellationToken>());
         Assert.Contains(harness.Log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("Inbound Failure"));
     }
@@ -82,7 +83,7 @@ public class WorkerInboundFailureTests {
 
         await harness.RunUntil(subscription);
 
-        await harness.Failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
+        await harness.Failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, Arg.Any<CancellationToken>());
         await harness.Checkpoints.Received(1).SaveAsync(ChannelId, IsReplayId(2), Arg.Any<CancellationToken>());
     }
 
@@ -95,7 +96,7 @@ public class WorkerInboundFailureTests {
 
         await harness.RunUntil(() => harness.PubSub.WaitForSubscriptionsAsync(2));
 
-        await harness.Failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
+        await harness.Failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -106,8 +107,8 @@ public class WorkerInboundFailureTests {
 
         await harness.RunUntil(() => harness.PubSub.WaitForSubscriptionsAsync(2));
 
-        await harness.Checkpoints.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default);
-        await harness.Failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
+        await harness.Checkpoints.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, Arg.Any<CancellationToken>());
+        await harness.Failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, Arg.Any<CancellationToken>());
         Assert.Contains(harness.IncidentStore.All, i => i.Kind == IncidentKind.Retrying && i.Message.Contains("SCHEMA_2"));
     }
 
@@ -129,7 +130,7 @@ public class WorkerInboundFailureTests {
 
         await harness.RunUntil(() => harness.PubSub.WaitForSubscriptionsAsync(2));
 
-        await harness.Failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
+        await harness.Failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, Arg.Any<CancellationToken>());
     }
 
     [Fact]

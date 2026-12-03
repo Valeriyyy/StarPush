@@ -25,13 +25,15 @@ public class SqlServerMetadataRepositoryTests {
 
     [Fact(DisplayName = "Returns null for non-existent table")]
     public async Task GetTableMetadata_WithInvalidTable_ReturnsNull() {
-        var metadata = await Repository().GetTableMetadata("nonexistent_table_xyz_123", "dbo");
+        var metadata = await Repository().GetTableMetadata("nonexistent_table_xyz_123", "dbo",
+            cancellationToken: TestContext.Current.CancellationToken);
         Assert.Null(metadata);
     }
 
     [Fact(DisplayName = "Can retrieve schema metadata")]
     public async Task GetSchemaMetadata_ReturnsAllTables() {
-        var metadata = await Repository().GetSchemaMetadata("dbo");
+        var metadata = await Repository().GetSchemaMetadata("dbo",
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotNull(metadata);
         Assert.IsType<List<TableMetadata>>(metadata);
@@ -46,8 +48,10 @@ public class SqlServerMetadataRepositoryTests {
     public async Task GetSchemaMetadata_WithNullSchema_DefaultsToDbo() {
         var repository = Repository();
 
-        var withNull = await repository.GetSchemaMetadata(null);
-        var withDbo = await repository.GetSchemaMetadata("dbo");
+        var withNull = await repository.GetSchemaMetadata(null,
+            cancellationToken: TestContext.Current.CancellationToken);
+        var withDbo = await repository.GetSchemaMetadata("dbo",
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(withDbo.Select(t => t.TableName).OrderBy(n => n),
             withNull.Select(t => t.TableName).OrderBy(n => n));

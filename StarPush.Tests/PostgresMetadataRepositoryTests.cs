@@ -30,7 +30,8 @@ public class PostgresMetadataRepositoryTests {
         // It demonstrates the usage of the metadata repository
         
         // Try to get metadata for a known system table
-        var metadata = await Repository().GetTableMetadata("salesforce_mapped_fields", "public");
+        var metadata = await Repository().GetTableMetadata("salesforce_mapped_fields", "public",
+            cancellationToken: TestContext.Current.CancellationToken);
         
         // If the table exists, verify the structure
         if (metadata != null) {
@@ -42,7 +43,8 @@ public class PostgresMetadataRepositoryTests {
 
     [Fact(DisplayName = "Returns null for non-existent table")]
     public async Task GetTableMetadata_WithInvalidTable_ReturnsNull() {
-        var metadata = await Repository().GetTableMetadata("nonexistent_table_xyz_123", "public");
+        var metadata = await Repository().GetTableMetadata("nonexistent_table_xyz_123", "public",
+            cancellationToken: TestContext.Current.CancellationToken);
         Assert.Null(metadata);
     }
 
@@ -62,7 +64,8 @@ public class PostgresMetadataRepositoryTests {
 
     [Fact(DisplayName = "Can retrieve schema metadata")]
     public async Task GetSchemaMetadata_ReturnsAllTables() {
-        var metadata = await Repository().GetSchemaMetadata("public");
+        var metadata = await Repository().GetSchemaMetadata("public",
+            cancellationToken: TestContext.Current.CancellationToken);
         
         // Should return a list (may be empty if no tables exist)
         Assert.NotNull(metadata);
@@ -71,7 +74,8 @@ public class PostgresMetadataRepositoryTests {
 
     [Fact(DisplayName = "Column metadata contains required fields")]
     public async Task GetTableMetadata_ColumnMetadataIsComplete() {
-        var metadata = await Repository().GetTableMetadata("salesforce_mapped_fields", "public");
+        var metadata = await Repository().GetTableMetadata("salesforce_mapped_fields", "public",
+            cancellationToken: TestContext.Current.CancellationToken);
 
         if (metadata?.Columns.Any() == true) {
             var column = metadata.Columns.First();
@@ -90,8 +94,10 @@ public class PostgresMetadataRepositoryTests {
     public async Task GetTableMetadata_WithNullSchema_DefaultsToPublic() {
         var repository = Repository();
 
-        var withNull = await repository.GetTableMetadata("salesforce_mapped_fields", null);
-        var withPublic = await repository.GetTableMetadata("salesforce_mapped_fields", "public");
+        var withNull = await repository.GetTableMetadata("salesforce_mapped_fields", null,
+            cancellationToken: TestContext.Current.CancellationToken);
+        var withPublic = await repository.GetTableMetadata("salesforce_mapped_fields", "public",
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(withPublic?.TableName, withNull?.TableName);
         Assert.Equal(withPublic?.Columns.Count, withNull?.Columns.Count);
@@ -101,8 +107,10 @@ public class PostgresMetadataRepositoryTests {
     public async Task GetSchemaMetadata_WithNullSchema_DefaultsToPublic() {
         var repository = Repository();
 
-        var withNull = await repository.GetSchemaMetadata(null);
-        var withPublic = await repository.GetSchemaMetadata("public");
+        var withNull = await repository.GetSchemaMetadata(null,
+            cancellationToken: TestContext.Current.CancellationToken);
+        var withPublic = await repository.GetSchemaMetadata("public",
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(withPublic.Select(t => t.TableName).OrderBy(n => n),
             withNull.Select(t => t.TableName).OrderBy(n => n));

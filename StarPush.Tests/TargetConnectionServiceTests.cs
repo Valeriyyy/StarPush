@@ -105,9 +105,11 @@ public class TargetConnectionServiceTests {
 
         await _repository.Received(1).UpsertAsync(Arg.Any<TargetConnection>(), Arg.Any<CancellationToken>());
         await _repository.Received(1).RecordIncompleteAsync(
-            Arg.Any<string>(), Arg.Is<string>(raw => raw.Contains("28P01")), _time.GetUtcNow().UtcDateTime, Arg.Any<CancellationToken>());
+            Arg.Any<string>(), Arg.Is<string>(raw => raw.Contains("28P01")), _time.GetUtcNow().UtcDateTime,
+                Arg.Any<CancellationToken>());
         await _repository.DidNotReceive().RecordSuccessAsync(Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
-        await _repository.DidNotReceive().RecordFailureAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().RecordFailureAsync(Arg.Any<string>(), Arg.Any<string?>(),
+            Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -150,8 +152,10 @@ public class TargetConnectionServiceTests {
 
         await NewService().VerifyAsync(Ct);
 
-        await _repository.Received(1).RecordFailureAsync(Arg.Any<string>(), "timeout", _time.GetUtcNow().UtcDateTime, Arg.Any<CancellationToken>());
-        await _repository.DidNotReceive().RecordIncompleteAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+        await _repository.Received(1).RecordFailureAsync(Arg.Any<string>(), "timeout", _time.GetUtcNow().UtcDateTime,
+            Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().RecordIncompleteAsync(Arg.Any<string>(), Arg.Any<string?>(),
+            Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -162,8 +166,10 @@ public class TargetConnectionServiceTests {
 
         await NewService().VerifyAsync(Ct);
 
-        await _repository.Received(1).RecordIncompleteAsync(Arg.Any<string>(), "timeout", _time.GetUtcNow().UtcDateTime, Arg.Any<CancellationToken>());
-        await _repository.DidNotReceive().RecordFailureAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+        await _repository.Received(1).RecordIncompleteAsync(Arg.Any<string>(), "timeout",
+            _time.GetUtcNow().UtcDateTime, Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().RecordFailureAsync(Arg.Any<string>(), Arg.Any<string?>(),
+            Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>The worker is where the connection is genuinely exercised, so its failures write state.</summary>
@@ -173,7 +179,8 @@ public class TargetConnectionServiceTests {
 
         await NewService().RecordWriteFailureAsync(new Npgsql.NpgsqlException("connection refused"), Ct);
 
-        await _repository.Received(1).RecordFailureAsync(Arg.Any<string>(), "connection refused", _time.GetUtcNow().UtcDateTime, Arg.Any<CancellationToken>());
+        await _repository.Received(1).RecordFailureAsync(Arg.Any<string>(), "connection refused",
+            _time.GetUtcNow().UtcDateTime, Arg.Any<CancellationToken>());
         _provider.Received().Invalidate();
     }
 
@@ -248,8 +255,10 @@ public class TargetConnectionServiceTests {
 
         await NewService().SaveAsync(PostgresRequest(password: "rotated"), Ct);
 
-        await _repository.Received(1).UpsertAsync(Arg.Is<TargetConnection>(c => c.PasswordEncrypted == "enc:rotated"), Arg.Any<CancellationToken>());
-        await _repository.DidNotReceive().RepointAsync(Arg.Any<TargetConnection>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+        await _repository.Received(1).UpsertAsync(Arg.Is<TargetConnection>(c => c.PasswordEncrypted == "enc:rotated"),
+            Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().RepointAsync(Arg.Any<TargetConnection>(), Arg.Any<DateTime>(),
+            Arg.Any<CancellationToken>());
     }
 
     private void WithBindingsBlockingAnIdentityChange(bool blocked) {
@@ -278,7 +287,8 @@ public class TargetConnectionServiceTests {
         await Assert.ThrowsAsync<TargetConnectionIdentityChangedException>(() =>
             NewService().SaveAsync(PostgresRequest(host: "other-db.internal", password: ""), Ct));
 
-        await _repository.DidNotReceive().UpsertUnlessBoundAsync(Arg.Any<TargetConnection>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().UpsertUnlessBoundAsync(Arg.Any<TargetConnection>(),
+            Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -314,9 +324,11 @@ public class TargetConnectionServiceTests {
         await NewService().SaveAsync(request, Ct);
 
         await _repository.Received(1).UpsertUnlessBoundAsync(Arg.Is<TargetConnection>(c =>
-            (c.Host == value || c.DatabaseName == value) && c.PasswordEncrypted == "enc:s3cret"), Arg.Any<CancellationToken>());
+            (c.Host == value || c.DatabaseName == value) && c.PasswordEncrypted == "enc:s3cret"),
+                Arg.Any<CancellationToken>());
         await _repository.DidNotReceive().UpsertAsync(Arg.Any<TargetConnection>(), Arg.Any<CancellationToken>());
-        await _repository.DidNotReceive().RepointAsync(Arg.Any<TargetConnection>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().RepointAsync(Arg.Any<TargetConnection>(), Arg.Any<DateTime>(),
+            Arg.Any<CancellationToken>());
         await _repository.Received(1).RecordSuccessAsync(_time.GetUtcNow().UtcDateTime, Arg.Any<CancellationToken>());
         _signal.Received().Signal();
     }
@@ -328,7 +340,8 @@ public class TargetConnectionServiceTests {
 
         await NewService().SaveAsync(PostgresRequest(password: "rotated"), Ct);
 
-        await _repository.DidNotReceive().UpsertUnlessBoundAsync(Arg.Any<TargetConnection>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().UpsertUnlessBoundAsync(Arg.Any<TargetConnection>(),
+            Arg.Any<CancellationToken>());
     }
 
     #region Keeping the stored password
@@ -379,7 +392,8 @@ public class TargetConnectionServiceTests {
             NewService().SaveAsync(PostgresRequest(host: "other-db.internal", password: ""), Ct));
 
         Assert.Contains("Password is required.", ex.Message);
-        await _repository.DidNotReceive().UpsertUnlessBoundAsync(Arg.Any<TargetConnection>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().UpsertUnlessBoundAsync(Arg.Any<TargetConnection>(),
+            Arg.Any<CancellationToken>());
         await _repository.DidNotReceive().UpsertAsync(Arg.Any<TargetConnection>(), Arg.Any<CancellationToken>());
     }
 
@@ -393,8 +407,10 @@ public class TargetConnectionServiceTests {
 
         await NewService().SaveAsync(request, Ct);
 
-        await _repository.Received(1).UpsertAsync(Arg.Is<TargetConnection>(c => c.Options["sslMode"] == "Require"), Arg.Any<CancellationToken>());
-        await _repository.DidNotReceive().RepointAsync(Arg.Any<TargetConnection>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+        await _repository.Received(1).UpsertAsync(Arg.Is<TargetConnection>(c => c.Options["sslMode"] == "Require"),
+            Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().RepointAsync(Arg.Any<TargetConnection>(), Arg.Any<DateTime>(),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -493,7 +509,8 @@ public class TargetConnectionServiceTests {
         var ex = await Assert.ThrowsAsync<ValidationException>(() => NewService().RepointAsync(RepointRequest(3, 12), Ct));
 
         Assert.Contains("Nothing has been destroyed", ex.Message);
-        await _repository.DidNotReceive().RepointAsync(Arg.Any<TargetConnection>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().RepointAsync(Arg.Any<TargetConnection>(), Arg.Any<DateTime>(),
+            Arg.Any<CancellationToken>());
         await _repository.DidNotReceive().UpsertAsync(Arg.Any<TargetConnection>(), Arg.Any<CancellationToken>());
     }
 
@@ -514,9 +531,12 @@ public class TargetConnectionServiceTests {
         Assert.DoesNotContain("no route to host", ex.Message);
         Assert.Equal("no route to host", ex.RawResponse);
         await _repository.DidNotReceive().UpsertAsync(Arg.Any<TargetConnection>(), Arg.Any<CancellationToken>());
-        await _repository.DidNotReceive().RecordIncompleteAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
-        await _repository.DidNotReceive().RepointAsync(Arg.Any<TargetConnection>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
-        await _repository.DidNotReceive().RecordFailureAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().RecordIncompleteAsync(Arg.Any<string>(), Arg.Any<string?>(),
+            Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().RepointAsync(Arg.Any<TargetConnection>(), Arg.Any<DateTime>(),
+            Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().RecordFailureAsync(Arg.Any<string>(), Arg.Any<string?>(),
+            Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
     }
 
     /// <summary>Destroying every Binding to arrive at the same database would be destruction for nothing.</summary>
@@ -529,7 +549,8 @@ public class TargetConnectionServiceTests {
         var ex = await Assert.ThrowsAsync<ValidationException>(() => NewService().RepointAsync(sameIdentity, Ct));
 
         Assert.Contains("same database", ex.Message);
-        await _repository.DidNotReceive().RepointAsync(Arg.Any<TargetConnection>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().RepointAsync(Arg.Any<TargetConnection>(), Arg.Any<DateTime>(),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -620,8 +641,8 @@ public class TargetConnectionServiceTests {
 
         await NewService().SetReplicationCredentialAsync(new SetReplicationCredentialDTO { Username = "repl", Password = "r3pl" }, Ct);
 
-        await _repository.DidNotReceiveWithAnyArgs().RepointAsync(default!, default, default);
-        await _repository.DidNotReceiveWithAnyArgs().UpsertAsync(default!, default);
+        await _repository.DidNotReceiveWithAnyArgs().RepointAsync(default!, default, Arg.Any<CancellationToken>());
+        await _repository.DidNotReceiveWithAnyArgs().UpsertAsync(default!, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -630,13 +651,15 @@ public class TargetConnectionServiceTests {
 
         await Assert.ThrowsAsync<ValidationException>(() => NewService().SetReplicationCredentialAsync(
             new SetReplicationCredentialDTO { Username = "repl", Password = "r3pl" }, Ct));
-        await _repository.DidNotReceiveWithAnyArgs().SetReplicationCredentialAsync(default!, default!, default);
+        await _repository.DidNotReceiveWithAnyArgs().SetReplicationCredentialAsync(default!, default!,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Repointing_TakesWritebackDownInTheOldDatabase_BeforeDestroyingAnything() {
         WithStored(Stored(host: "old.internal"));
-        _repository.CountBindingsAsync(Arg.Any<CancellationToken>()).Returns(new BindingCounts { Bindings = 1, FieldMappings = 2 });
+        _repository.CountBindingsAsync(Arg.Any<CancellationToken>()).Returns(new BindingCounts { Bindings = 1,
+            FieldMappings = 2 });
         _repository.RepointAsync(Arg.Any<TargetConnection>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(call => (call.Arg<TargetConnection>(), new BindingCounts { Bindings = 1, FieldMappings = 2 }));
 

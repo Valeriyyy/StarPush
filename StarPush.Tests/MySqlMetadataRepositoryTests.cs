@@ -29,7 +29,8 @@ public class MySqlMetadataRepositoryTests {
     public async Task GetTableMetadata_WithInvalidTable_ReturnsNull() {
         var (repository, database) = RepositoryAndDatabase();
 
-        var metadata = await repository.GetTableMetadata("nonexistent_table_xyz_123", database);
+        var metadata = await repository.GetTableMetadata("nonexistent_table_xyz_123", database,
+            cancellationToken: TestContext.Current.CancellationToken);
         Assert.Null(metadata);
     }
 
@@ -37,7 +38,8 @@ public class MySqlMetadataRepositoryTests {
     public async Task GetSchemaMetadata_ReturnsAllTables() {
         var (repository, database) = RepositoryAndDatabase();
 
-        var metadata = await repository.GetSchemaMetadata(database);
+        var metadata = await repository.GetSchemaMetadata(database,
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotNull(metadata);
         Assert.IsType<List<TableMetadata>>(metadata);
@@ -53,8 +55,10 @@ public class MySqlMetadataRepositoryTests {
     public async Task GetSchemaMetadata_WithNullSchema_DefaultsToTheConnectionsDatabase() {
         var (repository, database) = RepositoryAndDatabase();
 
-        var withNull = await repository.GetSchemaMetadata(null);
-        var withDatabase = await repository.GetSchemaMetadata(database);
+        var withNull = await repository.GetSchemaMetadata(null,
+            cancellationToken: TestContext.Current.CancellationToken);
+        var withDatabase = await repository.GetSchemaMetadata(database,
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(withDatabase.Select(t => t.TableName).OrderBy(n => n),
             withNull.Select(t => t.TableName).OrderBy(n => n));

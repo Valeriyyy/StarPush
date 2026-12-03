@@ -103,6 +103,10 @@ builder.Services.AddSingleton<ISecretProtector>(sp => {
         return new SecretProtector(null, attempts, logger);
     }
 
+    // A private container, not the application's: ASP0000 warns about copying the app's singletons, but this one
+    // holds only the Data Protection stack, keeping the key ring that guards stored secrets apart from the one
+    // ASP.NET Core uses for cookies and TempData.
+#pragma warning disable ASP0000
     var dataProtection = new ServiceCollection()
         .AddLogging()
         .AddDataProtection()
@@ -114,6 +118,7 @@ builder.Services.AddSingleton<ISecretProtector>(sp => {
         .AddSingleton<IXmlRepository>(
             _ => sp.GetRequiredService<DapperXmlRepository>())
         .BuildServiceProvider();
+#pragma warning restore ASP0000
 
     return new SecretProtector(
         dataProtection.GetRequiredService<IDataProtectionProvider>(), resolution.Source, logger);

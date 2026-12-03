@@ -82,7 +82,7 @@ public class PlatformEventService : IPlatformEventService {
         }
 
         var (channel, adopted) = await CreateOrAdoptAsync(new CreateChannelDTO {
-            FullName = request.FullName, Label = request.Label, ChannelType = ChannelTypeData
+            FullName = fullName, Label = request.Label, ChannelType = ChannelTypeData
         }, cancellationToken).ConfigureAwait(false);
 
         if (!channel.IsChangeDataCapture) {

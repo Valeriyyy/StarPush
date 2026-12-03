@@ -36,7 +36,8 @@ public class WritebackWorkerTests {
             ["Phone"] = "222",
             ["Row_Key__c"] = "7"
         }, record);
-        await harness.Salesforce.DidNotReceive().UpsertAsync(default!, default!, Records(), default);
+        await harness.Salesforce.DidNotReceiveWithAnyArgs().UpsertAsync(default!, default!, default!,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -89,7 +90,8 @@ public class WritebackWorkerTests {
         // fields on some records even as null (Person Account fields such as FirstName on a business Account).
         Assert.False(record.ContainsKey("Industry"));
         Assert.Empty(SentRecords(harness, "UpsertAsync"));
-        await harness.TaggedTarget.DidNotReceiveWithAnyArgs().UpdateByKey(default!, default!, default!, default!, default);
+        await harness.TaggedTarget.DidNotReceiveWithAnyArgs().UpdateByKey(default!, default!, default!, default!,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -144,7 +146,7 @@ public class WritebackWorkerTests {
     [Fact]
     public async Task ARecordSalesforceRefuses_IsRecordedAsAWritebackFailure_AndThePositionStillMovesOn() {
         var harness = new WritebackHarness();
-        harness.Salesforce.UpdateAsync(default!, default!, default).ReturnsForAnyArgs([
+        harness.Salesforce.UpdateAsync(default!, default!, Arg.Any<CancellationToken>()).ReturnsForAnyArgs([
             new RecordSaveResult {
                 Success = false,
                 Errors = [new RecordError { StatusCode = "FIELD_CUSTOM_VALIDATION_EXCEPTION", Message = "Phone must be E.164", Fields = ["Phone"] }]
@@ -171,7 +173,7 @@ public class WritebackWorkerTests {
     public async Task AFailureThatMayPass_ConfirmsNothing_AndSendsTheSameChangesAgain() {
         var harness = new WritebackHarness();
         var attempts = 0;
-        harness.Salesforce.UpdateAsync(default!, default!, default).ReturnsForAnyArgs(call => {
+        harness.Salesforce.UpdateAsync(default!, default!, Arg.Any<CancellationToken>()).ReturnsForAnyArgs(call => {
             if (Interlocked.Increment(ref attempts) == 1) {
                 throw new SalesforceTransientException("Salesforce answered 503");
             }
@@ -186,14 +188,14 @@ public class WritebackWorkerTests {
         Assert.Equal(2, attempts);
         Assert.Equal([transaction.Position], harness.Capability.Confirmed);
         Assert.Equal(2, harness.Capability.StreamsOpened);
-        await harness.Failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
+        await harness.Failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task ALockedRow_IsRetriedLikeAnOutage_NotRecordedAsAFailure() {
         var harness = new WritebackHarness();
         var attempts = 0;
-        harness.Salesforce.UpdateAsync(default!, default!, default).ReturnsForAnyArgs(call =>
+        harness.Salesforce.UpdateAsync(default!, default!, Arg.Any<CancellationToken>()).ReturnsForAnyArgs(call =>
             Interlocked.Increment(ref attempts) == 1
                 ? Task.FromResult<IReadOnlyList<RecordSaveResult>>([
                     new RecordSaveResult { Success = false, Errors = [new RecordError { StatusCode = "UNABLE_TO_LOCK_ROW", Message = "locked" }] }
@@ -205,7 +207,7 @@ public class WritebackWorkerTests {
             after: Row(("id", 7), ("sf_id", "001000000000001AAA"), ("phone", "222")))));
 
         Assert.Equal(2, attempts);
-        await harness.Failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, default);
+        await harness.Failures.DidNotReceiveWithAnyArgs().RecordAsync(default!, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -276,7 +278,8 @@ public class WritebackWorkerTests {
     [Fact]
     public async Task StartingUp_TagsEveryWriteBeforeTheDatabaseStartsKeepingChanges_ThenArmsExactlyTheTwoWayTables() {
         var harness = new WritebackHarness();
-        harness.TargetConnections.When(t => t.SetWritebackArmedAsync(Arg.Is<DateTime?>(at => at != null), Arg.Any<CancellationToken>()))
+        harness.TargetConnections.When(t => t.SetWritebackArmedAsync(Arg.Is<DateTime?>(at => at != null),
+            Arg.Any<CancellationToken>()))
             .Do(_ => harness.Capability.Log.Add("armed flag"));
 
         await harness.RunUntilConfirmed(Transaction(Delete(Row(("id", 7)))));
@@ -309,7 +312,7 @@ public class WritebackWorkerTests {
     public async Task AFailureThatMayPass_IsAWritebackIncident_ThatEndsOnceWritebackRunsAgain() {
         var harness = new WritebackHarness();
         var attempts = 0;
-        harness.Salesforce.UpdateAsync(default!, default!, default).ReturnsForAnyArgs(call => {
+        harness.Salesforce.UpdateAsync(default!, default!, Arg.Any<CancellationToken>()).ReturnsForAnyArgs(call => {
             if (Interlocked.Increment(ref attempts) == 1) {
                 throw new SalesforceTransientException("Salesforce answered 503");
             }
