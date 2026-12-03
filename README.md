@@ -5,11 +5,12 @@
 StarPush keeps a SQL database in step with Salesforce. It listens to Salesforce **Change Data Capture** events
 over the **Pub/Sub API** (gRPC) and applies every create, update, delete and undelete to tables you choose in
 Postgres, SQL Server, MySQL or SQLite. It can also go the other way: rows your own systems change are written back
-to Salesforce. Two-way sync works on Postgres today, and is [coming soon](#coming-soon) for SQL Server, MySQL and
+to Salesforce. Two-way sync works on Postgres and MySQL, and is [coming soon](#coming-soon) for SQL Server and
 SQLite.
 
 Everything is configured from a web UI: connect an org, choose which objects to follow, point each one at a table
-and map fields to columns. No code, and no Salesforce password stored anywhere.
+and map fields to columns. No code, and no Salesforce password stored anywhere. The same UI shows what syncing is
+doing right now, what went wrong recently, and every change that couldn't be applied, with how to fix it.
 
 ## Why
 
@@ -33,9 +34,11 @@ Information on the Salesforce Pub/Sub API: <https://developer.salesforce.com/doc
 │ Change Data Capture│ ──────────────▶ │ Worker                       │ ──────▶ │ Target Tables    │
 │ (Primary Channel)  │  Avro payloads  │  decode → map → write        │         │ e.g. accounts    │
 └────────────────────┘                 │                              │         └──────────────────┘
-          ▲                            │ Writeback worker (Postgres)  │                  │
-          └─────────── REST API ────── │  read changes → Salesforce   │ ◀── logical ─────┘
-                                       └──────────────────────────────┘    replication
+          ▲                            │ Writeback worker             │                  │
+          └─────────── REST API ────── │  read changes → Salesforce   │ ◀─ change log ───┘
+                                       └──────────────────────────────┘  (Postgres logical
+                                                                          replication, MySQL
+                                                                          binary log)
                                          App Database (Postgres): configuration, Checkpoints, keys
 ```
 
@@ -57,22 +60,43 @@ connection, a database outage or a restart resumes from there. Delivery is there
 write is safe to repeat. Events touching the same record are applied in order; unrelated records are applied in
 parallel.
 
-**Writeback: database → Salesforce (Postgres today; other engines coming soon)**
+**Writeback: database → Salesforce (Postgres and MySQL)**
 
-A Binding can be switched from **Inbound** to **Two-way**. StarPush then reads the table's changes and writes them
-to Salesforce. On Postgres it reads them through logical replication:
+A Binding can be switched from **Inbound** to **Two-way**. StarPush then reads the table's changes from the
+database's own change log and writes them to Salesforce: logical replication on Postgres, the row-based binary log
+on MySQL.
 
 - A changed row with a Salesforce ID updates that record with only the fields that changed.
 - A new row is upserted on a **Writeback Key**: a column that identifies the row, stored in a Salesforce External
   ID field. Sending it twice still creates one record, and the new record's ID is written back into the row.
-- StarPush tags its own writes, so changes it made itself are never sent back to Salesforce.
+- StarPush tags its own writes (a replication origin on Postgres, a tagged GTID on MySQL), so changes it made itself
+  are never sent back to Salesforce. Salesforce's change event for a written-back record is still applied inbound,
+  because it carries whatever Salesforce automation changed in the same save.
+- Changes in one database transaction are sent together, up to 200 records per Salesforce call.
 - Each field can be Two-way, Inbound only or Writeback only. Fields Salesforce won't let you write are locked to
   Inbound only.
 - Rows Salesforce refuses (a validation rule, a required field) are recorded as **Writeback Failures**, with
   Salesforce's reason, and can be retried or dismissed from the UI.
 - Deletes are not written back.
+- Writeback keeps its own place in the change log (its **Writeback Position**), so a restart resumes where it left
+  off. If the database throws away changes Writeback hadn't read yet (a Postgres slot invalidated by
+  `max_slot_wal_keep_size`, or a MySQL binary log purged after `binlog_expire_logs_seconds`), StarPush records an
+  Incident saying so and carries on from now. The Overview warns well before that happens.
 
-SQL Server, MySQL and SQLite are next; see [Coming soon](#coming-soon).
+SQL Server and SQLite are next; see [Coming soon](#coming-soon).
+
+**Watching it run**
+
+- The **Overview**'s worker card shows each direction's **Run State** (Idle, Blocked, Running or Retrying), how many
+  events have been applied since startup, when Salesforce was last heard from, and how far behind Writeback is. It
+  refreshes every 10 seconds.
+- **Incidents** list what went wrong in the last 24 hours: a stretch of retrying (Salesforce or the database
+  unreachable), a direction becoming blocked, a rejected Checkpoint, a lost Writeback Position, and each start and
+  stop of the application (a start with no stop before it means the previous run crashed).
+- An event StarPush could not apply (the database refused the row, for example a value too long for its column) is
+  recorded as an **Inbound Failure** on its Binding's page, with what went wrong and how to fix it in Salesforce's
+  and the database's terms, then skipped so the rest keep flowing. Dismiss it once it's dealt with. StarPush never
+  edits or re-syncs your data itself.
 
 **Connecting to Salesforce**
 
@@ -94,6 +118,12 @@ the database.
 | **Field Mapping** / **Key Mapping** | Salesforce field → column. The Key Mapping is the column holding the Salesforce record ID. |
 | **Checkpoint** | How far through the Channel's stream StarPush has applied everything. |
 | **Sync Direction** | Inbound, or Two-way with Writeback. |
+| **Writeback Key** | For Two-way: a column that identifies a row, paired with a Salesforce External ID field, so a new row is upserted rather than created twice. |
+| **Replication Credential** | For Two-way: a second database login that may read the change log, so the Target Connection's own login never needs replication rights. |
+| **Writeback Position** | How far through the database's change log Writeback has sent everything. |
+| **Run State** | What a direction (inbound or Writeback) is doing now: Idle, Blocked, Running or Retrying. |
+| **Incident** | Something that went wrong or changed in the last 24 hours, shown on the Overview. |
+| **Inbound Failure** / **Writeback Failure** | One change that could not be applied, kept with the reason until you dismiss (or, for Writeback, retry) it. |
 
 ## Project layout
 
@@ -102,20 +132,22 @@ the database.
 | `StarPush/` | The ASP.NET Core host: the inbound `Worker`, the `Writeback/` worker, event strategies, REST API and page controllers. |
 | `app/` | The Svelte 5 + Vite frontend (Skeleton on Tailwind 4), mounted into server-rendered pages. |
 | `Application/` | Services: Bindings and validation, Org and Target Connections, Writeback processing, pipeline status. |
-| `Database/` | The App Database repositories, one Target Database repository per engine, Postgres Writeback, and the SQL schema and migrations under `Definitions/`. |
+| `Database/` | The App Database repositories, one Target Database repository per engine, Postgres and MySQL Writeback (`Writeback/`), and the SQL schema and migrations under `Definitions/`. |
 | `Salesforce/` | Salesforce REST, Tooling and OAuth clients. |
 | `DTO/`, `Common/` | Shared request/response types and retry policies. |
 | `StarPush.Tests/` | xUnit v3 tests, with NSubstitute. |
+| `docs/` | User guides (`setup.md`, `writeback.md`, `observability.md`) and architecture decisions (`adr/`). |
 
 ## Setting it up
 
 ### Requirements
 
-- **.NET 10 SDK**
+- **.NET 11 SDK**
 - **Node 20+** for the frontend
 - **Postgres** for the App Database
 - **A Target Database**: Postgres, SQL Server, MySQL or SQLite. It can be the same Postgres server as the App
-  Database. Its tables must already exist; StarPush never creates them.
+  Database. Its tables must already exist; StarPush never creates them. For Two-way sync: Postgres 16+ or MySQL
+  8.4+.
 - **`openssl`**, to make the protecting certificate (on Windows, PowerShell can make it instead; see step 2)
 - **A Salesforce org** and an administrator login
 
@@ -160,8 +192,16 @@ The setup script also creates two tables StarPush doesn't use, which need PostGI
 see three `extension "postgis" is not available` errors at the top; they are harmless, and everything StarPush
 needs is still created. The migrations are safe to re-run.
 
-**Upgrading an existing install:** run only the migrations. They are applied by hand, never at startup, and the
-application fails with a "column does not exist" error until the newest is applied.
+**Upgrading an existing install:** run only the migrations you haven't applied yet, in order. They are applied by
+hand, never at startup, and the application fails with a "column does not exist" error until the newest is applied.
+The recent ones:
+
+| Migration | Adds | Until it's applied |
+| --- | --- | --- |
+| `007-writeback.sql` | Two-way Bindings: Sync Direction, Writeback Key, field directions, Writeback Defaults and Failures, the Replication Credential | Every Binding and Target Connection read fails |
+| `008-worker-status.sql` | Inbound Failures and Incidents | The Overview, the Bindings pages, Disconnect and Repoint fail |
+| `009-inbound-failure-detail.sql` | What each Inbound Failure's explanation is built from | Every Inbound Failure read and write fails |
+| `010-mysql-writeback.sql` | MySQL Writeback's position, and the "lost Writeback Position" Incident | MySQL Writeback, and recording that Incident, fail |
 
 ### 2. Make the protecting certificate
 
@@ -271,6 +311,10 @@ On the **Target Connection** page, pick the engine and enter its details. They a
 database's tables. Changing the engine, host or database later (a **Repoint**) destroys every Binding, because they
 were built against the old database's tables.
 
+Once Bindings exist, the edit form locks the engine, host and database. To move to a different database, cancel the
+edit and use **Point at a different database…** further down the page; it lists what will be destroyed and asks you
+to confirm by typing the current database's name.
+
 ### 7. Choose what to follow
 
 On the **Channels** page, create a Change Data Capture Channel (or use an existing one), add a member for each
@@ -284,10 +328,16 @@ On the **Bindings** page, choose a Target Table for each object, pick its Key Ma
 unique constraint, holding the Salesforce ID), map fields to columns, and **Activate**. The editor checks every
 mapping for type compatibility as you go, and changes reach the running worker without a restart.
 
-### 9. Optional: Two-way (Postgres)
+### 9. Optional: Two-way
 
-Two-way is available on Postgres 16 or later; SQL Server, MySQL and SQLite are [coming soon](#coming-soon). On the
-Postgres server:
+Two-way is available on **Postgres 16+** and **MySQL 8.4+**; SQL Server and SQLite are
+[coming soon](#coming-soon). StarPush checks everything below when you switch a Binding to Two-way, and lists
+anything missing with the exact SQL to fix it. The full guide is `docs/writeback.md`.
+
+**In Salesforce,** add a **Text, External ID, Unique** field to the object to hold the Writeback Key, for example
+`Row_Key__c` on Account.
+
+**On Postgres:**
 
 ```sql
 ALTER SYSTEM SET wal_level = logical;   -- then restart Postgres (see below)
@@ -308,9 +358,58 @@ net stop postgresql-x64-16 && net start postgresql-x64-16      # cmd
 On macOS with the same installer, `sudo launchctl kickstart -k system/postgresql-16`; on Linux, usually
 `sudo systemctl restart postgresql`.
 
-In Salesforce, add a **Text, External ID, Unique** field to the object to hold the Writeback Key. Then enter the
-replication login as the **Replication Credential** on the Target Connection page, and switch the Binding's
-**Sync Direction** to Two-way. Anything still missing is listed with the exact SQL to fix it.
+On Postgres, switching a Binding to Two-way creates a publication over the Two-way tables and sets
+`REPLICA IDENTITY FULL` on them. These are table settings only, never columns or data, and they are the one thing
+StarPush ever changes in a Target Database.
+
+**On MySQL:** StarPush changes nothing on a MySQL server; you (or your DBA) apply these. MariaDB is not supported
+for Two-way, because it has no tagged GTIDs.
+
+```sql
+-- Writeback needs each changed row, whole, with its column names:
+SET PERSIST binlog_format = 'ROW';           -- the default
+SET PERSIST binlog_row_image = 'FULL';       -- the default
+SET PERSIST binlog_row_metadata = 'FULL';    -- not the default
+
+-- GTID mode, so StarPush can tag its own writes. Raise it one step at a time:
+SET PERSIST enforce_gtid_consistency = ON;
+SET PERSIST gtid_mode = OFF_PERMISSIVE;
+SET PERSIST gtid_mode = ON_PERMISSIVE;
+SET PERSIST gtid_mode = ON;
+
+-- The Replication Credential reads the binary log:
+CREATE USER 'starpush_replication'@'%' IDENTIFIED BY '…';
+GRANT REPLICATION SLAVE, REPLICATION CLIENT ON *.* TO 'starpush_replication'@'%';
+
+-- The Target Connection's login must be able to tag its writes:
+GRANT TRANSACTION_GTID_TAG, SESSION_VARIABLES_ADMIN ON *.* TO 'starpush_writer'@'%';
+```
+
+Things to know on MySQL:
+
+- **Binary log retention.** MySQL deletes binary logs after `binlog_expire_logs_seconds` (30 days by default),
+  whether Writeback has read them or not. If Writeback is stopped for longer than that, the changes in the gap are
+  never written back: an Incident says so and Writeback starts again from now. The Overview shows **Needs
+  attention** once the oldest unsent change is half the retention old.
+- **Text columns must be UTF-8** (`utf8mb4`, MySQL's default) or ASCII on Two-way tables.
+- **Dates and times are exchanged in UTC.** Salesforce stores datetimes in UTC and shows them in each user's time
+  zone. A `TIMESTAMP` column is shown in your MySQL session's time zone, so in a UTC session 12:45 PM Pacific reads
+  as 20:45. To work in local time, set `time_zone` for your own session (`SET time_zone = 'America/Los_Angeles'`),
+  never globally: StarPush writes UTC values over connections that use the server's default.
+- Any tagged transaction is skipped, so another tool that tags its own GTIDs on the same server would not be
+  written back.
+
+**Then, in StarPush:** enter the replication login as the **Replication Credential** on the Target Connection page
+(it is proved on save), and switch the Binding's **Sync Direction** to Two-way, choosing the Writeback Key column and
+its External ID field, and each field's direction.
+
+A local MySQL 8.4 server with all of this already set up, for trying Two-way out:
+
+```bash
+docker compose -f compose.mysql.yaml up -d
+# Target Connection: localhost:3307, database starpush_target, login starpush_writer / writer
+# Replication Credential: starpush_replication / replication
+```
 
 ## Running the tests
 
@@ -322,22 +421,43 @@ Windows: `dotnet test StarPush.Tests\StarPush.Tests.csproj`. To run the database
 first: `$env:STARPUSH_TEST_TARGET_DATABASE = "Host=localhost;Database=…"` in PowerShell, or
 `set STARPUSH_TEST_TARGET_DATABASE=Host=localhost;Database=…` in cmd.
 
-Tests against real databases skip unless you point them at one: `STARPUSH_TEST_TARGET_DATABASE` (Postgres; the
-Writeback tests also need Postgres 16+ with `wal_level = logical`), `STARPUSH_TEST_SQLSERVER_TARGET_DATABASE`,
-`STARPUSH_TEST_MYSQL_TARGET_DATABASE` and `STARPUSH_TEST_APP_DATABASE`. Use throwaway databases; some of these tests
-create and drop tables, and the App Database ones wipe the Org Connection.
+Tests against real databases skip unless you point them at one. Use throwaway databases: some of these tests
+create and drop tables, and the App Database ones wipe the Org Connection, Incidents and the Writeback Position.
+
+| Variable | What it enables |
+| --- | --- |
+| `STARPUSH_TEST_TARGET_DATABASE` | Postgres target tests. The Writeback tests also need Postgres 16+ with `wal_level = logical`. |
+| `STARPUSH_TEST_SQLSERVER_TARGET_DATABASE` | SQL Server target tests. |
+| `STARPUSH_TEST_MYSQL_TARGET_DATABASE` | MySQL target tests. The Writeback tests also need MySQL 8.4+ with GTID mode on and `binlog_row_metadata = FULL`. |
+| `STARPUSH_TEST_MYSQL_REPLICATION` | The MySQL Writeback tests' Replication Credential (`User ID=…;Password=…`). |
+| `STARPUSH_TEST_MYSQL_ADMIN` | Optional: a MySQL login with `RELOAD`, so a test can rotate the binary log. |
+| `STARPUSH_TEST_APP_DATABASE` | App Database repository tests: a Postgres with `Database/DatabaseSetup.sql` and every migration applied. |
+
+`docker compose -f compose.mysql.yaml up -d` runs a MySQL server ready for every MySQL test; the compose file's
+header has the variables to set.
 
 ## Observability
 
 Logs go to the console and to `StarPush/logs/log-<date>.txt` as JSON. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export
-logs, traces and metrics over OpenTelemetry. `GET /health` reports the Org and Target Connections.
+logs, traces and metrics over OpenTelemetry, including Writeback's lag (`starpush.writeback.lag` in bytes on
+Postgres, `starpush.writeback.lag.age` in seconds on MySQL). `GET /health` reports the Org and Target Connections,
+and `GET /api/worker-status` returns what the Overview's worker card shows.
+
+For a local dashboard:
+
+```bash
+docker compose -f compose.observability.yaml up -d
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 dotnet run --project StarPush/StarPush.csproj
+open http://localhost:18888
+```
+
+Metric names and what they mean are in `docs/observability.md`.
 
 ## Coming soon
 
-**Two-way sync for SQL Server, MySQL and SQLite.** Today, Bindings on these engines sync Salesforce into the
-database only. Two-way sync is coming to all three, so changes made in their tables will be written back to
-Salesforce just as they are on Postgres, with the same per-field directions, Writeback Key, Writeback Defaults and
-Writeback Failures.
+**Two-way sync for SQL Server and SQLite.** Today, Bindings on these engines sync Salesforce into the database only.
+Two-way sync is coming to both, so changes made in their tables will be written back to Salesforce just as they are
+on Postgres and MySQL, with the same per-field directions, Writeback Key, Writeback Defaults and Writeback Failures.
 
 Most of the work is already shared: everything after reading the database's changes works the same for every
 engine. What each engine still needs is a way to read its own changes and a way to tag StarPush's own writes, so
@@ -346,17 +466,16 @@ they are never sent back to Salesforce:
 | Engine | Reading changes |
 | --- | --- |
 | SQL Server | Change Tracking, with `CHANGE_TRACKING_CONTEXT` to tag StarPush's writes |
-| MySQL | The row-based binary log |
 | SQLite | Triggers writing to a change table, since SQLite has no log another process can read |
 
 Until an engine is supported, its Bindings show the Two-way option but don't let you choose it, and Inbound sync
-keeps working as it does now.
+keeps working as it does now. The same applies to MariaDB and to MySQL older than 8.4.
 
 ## Status
 
-Under active development. Two-way sync is implemented for Postgres; SQL Server, MySQL and SQLite are coming soon.
-Docker packaging doesn't yet include the frontend. Exactly one StarPush instance per App Database is assumed: two
-would overwrite each other's Checkpoints.
+Under active development. Two-way sync is implemented for Postgres and MySQL; SQL Server and SQLite are coming
+soon. Docker packaging doesn't yet include the frontend. Exactly one StarPush instance per App Database is assumed:
+two would overwrite each other's Checkpoints and Writeback Positions.
 
 Formerly SalesforceGRPC. The example App Database name `salesforce_grpc` is kept as-is: an existing database keeps
 its name, and renaming a Postgres database is an operational step, not a code change.
