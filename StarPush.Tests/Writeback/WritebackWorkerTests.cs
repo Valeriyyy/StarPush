@@ -1,8 +1,6 @@
 using Application.Writeback;
 using Database.Models;
-using Database.Writeback;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 using Salesforce.Writeback;
 using static StarPush.Tests.Writeback.WritebackHarness;
 
@@ -247,7 +245,7 @@ public class WritebackWorkerTests {
     public async Task ValuesAreSentInTheFormSalesforceExpectsForTheFieldsType() {
         var harness = new WritebackHarness();
         harness.Plan = harness.PlanWith(new WritebackBindingPlan {
-            BindingId = BindingId, EntityName = "AccountChangeEvent", SourceObject = "Account", Table = Table,
+            BindingId = BindingId, SourceObject = "Account", Table = Table,
             TableName = "salesforce.account", KeyMappingColumn = KeyMappingColumn,
             WritebackKey = new WritebackField(KeyColumn, ExternalIdField, "string"),
             Fields = [

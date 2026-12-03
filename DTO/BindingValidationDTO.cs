@@ -15,10 +15,4 @@ public record BindingValidationDTO {
     public List<string> Blockers { get; set; } = [];
 
     public List<CompatibilityResultDTO> Results { get; set; } = [];
-
-    /// <summary>
-    /// The Salesforce Schema Id validation ran against, so a later Salesforce change that invalidates this
-    /// result is recognisable.
-    /// </summary>
-    public string? ValidatedAgainstSchemaId { get; set; }
 }

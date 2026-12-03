@@ -26,8 +26,5 @@ public interface IInboundHealth {
 
     long EventsApplied { get; }
 
-    /// <summary>Inbound Failures recorded since startup.</summary>
-    long FailuresRecorded { get; }
-
     DateTimeOffset? LastAppliedAt { get; }
 }

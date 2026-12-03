@@ -13,12 +13,6 @@ public sealed record EntityField {
 
     public required SalesforceFieldType FieldType { get; init; }
 
-    /// <summary>The Avro wire type the value arrives as — "string", "long", "double", "int", "boolean".</summary>
-    public required string AvroType { get; init; }
-
-    /// <summary>True when the Avro union includes null, which every Salesforce data field does.</summary>
-    public bool IsNullable { get; init; }
-
     /// <summary>The compound parent this field was flattened out of, or null for a top-level field.</summary>
     public string? ParentName { get; init; }
 

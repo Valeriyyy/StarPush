@@ -144,7 +144,6 @@ public class MySqlRepository : RepositoryBase {
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
 
         var columns = await GetTableColumns(connection, schemaName, tableName, cancellationToken).ConfigureAwait(false);
-        var constraints = await GetTableConstraints(connection, schemaName, tableName, cancellationToken).ConfigureAwait(false);
 
         if (!columns.Any()) {
             return null; // Table doesn't exist
@@ -153,8 +152,7 @@ public class MySqlRepository : RepositoryBase {
         return new TableMetadata {
             SchemaName = schemaName,
             TableName = tableName,
-            Columns = columns,
-            Constraints = constraints
+            Columns = columns
         };
     }
 
@@ -220,53 +218,6 @@ public class MySqlRepository : RepositoryBase {
         return columns;
     }
 
-    /// <summary>
-    /// Unlike Postgres/SQL Server, MySQL's key_column_usage already carries REFERENCED_TABLE_NAME and
-    /// REFERENCED_COLUMN_NAME directly for foreign-key rows — there is no constraint_column_usage view to
-    /// join against, because MySQL has nothing else that information could live in.
-    /// </summary>
-    private async Task<List<ConstraintMetadata>> GetTableConstraints(MySqlConnection connection, string schemaName, string tableName, CancellationToken cancellationToken = default) {
-        const string sql = @"
-            SELECT
-                tc.CONSTRAINT_NAME as ConstraintName,
-                tc.CONSTRAINT_TYPE as ConstraintType,
-                GROUP_CONCAT(DISTINCT kcu.COLUMN_NAME ORDER BY kcu.ORDINAL_POSITION SEPARATOR ', ') as ColumnList,
-                MAX(kcu.REFERENCED_TABLE_NAME) as ReferencedTableName,
-                MAX(kcu.REFERENCED_COLUMN_NAME) as ReferencedColumnName
-            FROM information_schema.TABLE_CONSTRAINTS tc
-            JOIN information_schema.KEY_COLUMN_USAGE kcu
-                ON tc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
-                AND tc.TABLE_SCHEMA = kcu.TABLE_SCHEMA
-                AND tc.TABLE_NAME = kcu.TABLE_NAME
-            WHERE tc.TABLE_SCHEMA = @SchemaName
-            AND tc.TABLE_NAME = @TableName
-            GROUP BY tc.CONSTRAINT_NAME, tc.CONSTRAINT_TYPE
-            ORDER BY tc.CONSTRAINT_TYPE, tc.CONSTRAINT_NAME";
-
-        var constraintRows = (await connection.QueryAsync<dynamic>(
-            sql,
-            new { SchemaName = schemaName, TableName = tableName },
-            commandTimeout: 30
-        ).ConfigureAwait(false)).ToList();
-
-        var constraints = new List<ConstraintMetadata>();
-        foreach (var row in constraintRows) {
-            var columns = ((string)row.ColumnList ?? "").Split(", ", StringSplitOptions.RemoveEmptyEntries).ToList();
-
-            constraints.Add(new ConstraintMetadata {
-                ConstraintName = row.ConstraintName,
-                ConstraintType = row.ConstraintType,
-                Columns = columns,
-                ReferencedTableName = row.ReferencedTableName,
-                ReferencedColumns = string.IsNullOrEmpty(row.ReferencedColumnName)
-                    ? []
-                    : [row.ReferencedColumnName]
-            });
-        }
-
-        return constraints;
-    }
-
     private async Task<List<ColumnConstraint>> GetColumnConstraints(MySqlConnection connection, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default) {
         const string sql = @"
             SELECT
@@ -291,50 +242,5 @@ public class MySqlRepository : RepositoryBase {
         ).ConfigureAwait(false)).ToList();
     }
 
-    public override async Task<List<ConstraintMetadata>> GetForeignKeys(string tableName, string? schemaName = null) {
-        schemaName ??= _defaultSchema;
-
-        await using var connection = CreateConnection();
-
-        const string sql = @"
-            SELECT
-                tc.CONSTRAINT_NAME as ConstraintName,
-                'FOREIGN KEY' as ConstraintType,
-                GROUP_CONCAT(DISTINCT kcu.COLUMN_NAME ORDER BY kcu.ORDINAL_POSITION SEPARATOR ', ') as ColumnList,
-                MAX(kcu.REFERENCED_TABLE_NAME) as ReferencedTableName,
-                GROUP_CONCAT(DISTINCT kcu.REFERENCED_COLUMN_NAME ORDER BY kcu.ORDINAL_POSITION SEPARATOR ', ') as ReferencedColumnList
-            FROM information_schema.TABLE_CONSTRAINTS tc
-            JOIN information_schema.KEY_COLUMN_USAGE kcu
-                ON tc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
-                AND tc.TABLE_SCHEMA = kcu.TABLE_SCHEMA
-                AND tc.TABLE_NAME = kcu.TABLE_NAME
-            WHERE tc.TABLE_SCHEMA = @SchemaName
-            AND tc.TABLE_NAME = @TableName
-            AND tc.CONSTRAINT_TYPE = 'FOREIGN KEY'
-            GROUP BY tc.CONSTRAINT_NAME
-            ORDER BY tc.CONSTRAINT_NAME";
-
-        var foreignKeyRows = (await connection.QueryAsync<dynamic>(
-            sql,
-            new { SchemaName = schemaName, TableName = tableName },
-            commandTimeout: 30
-        ).ConfigureAwait(false)).ToList();
-
-        var foreignKeys = new List<ConstraintMetadata>();
-        foreach (var row in foreignKeyRows) {
-            var columns = ((string)row.ColumnList ?? "").Split(", ", StringSplitOptions.RemoveEmptyEntries).ToList();
-            var refColumns = ((string)row.ReferencedColumnList ?? "").Split(", ", StringSplitOptions.RemoveEmptyEntries).ToList();
-
-            foreignKeys.Add(new ConstraintMetadata {
-                ConstraintName = row.ConstraintName,
-                ConstraintType = "FOREIGN KEY",
-                Columns = columns,
-                ReferencedTableName = row.ReferencedTableName,
-                ReferencedColumns = refColumns
-            });
-        }
-
-        return foreignKeys;
-    }
     #endregion
 }

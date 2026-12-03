@@ -7,7 +7,6 @@ namespace Application.Writeback;
 /// </summary>
 public sealed class WritebackBindingPlan {
     public required int BindingId { get; init; }
-    public required string EntityName { get; init; }
 
     /// <summary>The Salesforce object records are written to, e.g. <c>Account</c>.</summary>
     public required string SourceObject { get; init; }

@@ -2,7 +2,6 @@ using Dapper;
 using Database.Repositories.Interfaces;
 using Microsoft.Extensions.Logging;
 using MySqlCdc;
-using MySqlCdc.Constants;
 using MySqlCdc.Events;
 using MySqlConnector;
 using System.Globalization;

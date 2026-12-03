@@ -119,24 +119,13 @@ public class ChannelManagementTests {
         var harness = new Harness();
         var channel = harness.WithChannel(Channel(1, "SalesEvents__chn"));
         harness.WithBinding(Binding(7, "AccountChangeEvent", BindingState.Inactive));
-        harness.ScriptMemberCreate(channel, "AccountChangeEvent", sfId: "0v8NEW0000000001");
+        harness.ScriptCompositeCreate(("0v8NEW0000000001", null));
+        harness.ScriptMemberRead(channel, "AccountChangeEvent", "0v8NEW0000000001");
 
-        var added = await harness.Service.AddChannelMemberAsync(channel.Id,
-            new DTO.CreateChannelMemberDTO { SelectedEntity = "AccountChangeEvent" }, Ct);
+        var result = await harness.Service.AddChannelMembersAsync(channel.Id, Batch("AccountChangeEvent"), Ct);
 
-        Assert.Equal(7, Assert.Single(harness.Mirror.Members, m => m.Id == added.Id).CdcSchemaId);
-    }
-
-    [Fact]
-    public async Task AddingAMemberToThePrimaryChannel_SignalsTheWorker() {
-        var harness = new Harness();
-        var channel = harness.WithChannel(Channel(1, "SalesEvents__chn", isPrimary: true));
-        harness.ScriptMemberCreate(channel, "AccountChangeEvent", sfId: "0v8NEW0000000001");
-
-        await harness.Service.AddChannelMemberAsync(channel.Id,
-            new DTO.CreateChannelMemberDTO { SelectedEntity = "AccountChangeEvent" }, Ct);
-
-        harness.Signal.Received().Signal();
+        var added = Assert.Single(result.Outcomes).MemberId;
+        Assert.Equal(7, Assert.Single(harness.Mirror.Members, m => m.Id == added).CdcSchemaId);
     }
 
     #endregion
@@ -373,15 +362,6 @@ public class ChannelManagementTests {
             Meta.GetSchemaByEntityName(binding.EntityName).Returns(binding);
             Meta.GetSchemaById(binding.Id).Returns(binding);
             return binding;
-        }
-
-        /// <summary>
-        /// Scripts Salesforce accepting a new member for an Entity, and the read-back that follows it.
-        /// </summary>
-        public void ScriptMemberCreate(PlatformEventChannelEntity channel, string entity, string sfId) {
-            ScriptMemberRead(channel, entity, sfId);
-            Tooling.On(HttpMethod.Post, "sobjects/PlatformEventChannelMember", HttpStatusCode.Created,
-                new { id = sfId, success = true, errors = Array.Empty<object>() });
         }
 
         public void ScriptMemberRead(PlatformEventChannelEntity channel, string entity, string sfId) =>

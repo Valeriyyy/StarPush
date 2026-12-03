@@ -624,7 +624,6 @@ public class Worker : BackgroundService {
     /// </summary>
     private async Task RecordFailure(ConsumerEvent consumerEvent, CDCSchema binding, string channelFullName,
         string? changeType, IReadOnlyList<string> recordIds, Exception error) {
-        _health.Failed();
         var now = _time.GetUtcNow().UtcDateTime;
         var refused = error as TargetRowRefusedException;
         try {

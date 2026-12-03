@@ -1,6 +1,5 @@
 using Database.Models;
 using Database.Repositories;
-using Database.Repositories.Interfaces;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace StarPush.Tests;

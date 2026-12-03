@@ -34,9 +34,6 @@ public sealed record SubscriptionPlan {
     /// </remarks>
     public Dictionary<string, CDCSchema> ActiveBindingsBySchemaId { get; init; } = [];
 
-    /// <summary>Entity names the Primary Channel carries, whatever the state of their Bindings.</summary>
-    public HashSet<string> ChannelEntityNames { get; init; } = [];
-
     /// <summary>
     /// True when there is an Org Connection that has authenticated at least once and knows its org.
     /// </summary>

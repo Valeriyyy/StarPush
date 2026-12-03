@@ -75,7 +75,6 @@ internal sealed class WritebackHarness {
     /// </summary>
     public static WritebackBindingPlan Binding(IReadOnlyList<WritebackDefaultValue>? defaults = null) => new() {
         BindingId = BindingId,
-        EntityName = "AccountChangeEvent",
         SourceObject = "Account",
         Table = Table,
         TableName = "salesforce.account",

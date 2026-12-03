@@ -41,7 +41,6 @@ export interface StageView {
     whatToDo: string | null;
     actionLabel: string | null;
     actionHref: string | null;
-    waitingOn: string[];
 }
 
 /** A Run State as the card shows it: the four Run States, plus the moment after startup before the first. */
@@ -308,7 +307,6 @@ export interface ReplicationCredentialView {
     state: string;
     lastProvedAt: string | null;
     lastError: string | null;
-    lastErrorAt: string | null;
 }
 
 export interface TargetDatabaseErrorView {
@@ -462,8 +460,6 @@ export interface BindableField {
     /** Flattened: a compound's parts appear as e.g. BillingAddressCity, never the compound itself. */
     name: string;
     fieldType: string;
-    avroType: string;
-    isNullable: boolean;
     parentName: string | null;
     mappedColumnName: string | null;
     suggestedColumnName: string | null;
@@ -472,7 +468,6 @@ export interface BindableField {
 export interface TargetColumn {
     columnName: string;
     dataType: string;
-    isNullable: boolean;
     maxLength: number | null;
     isUnique: boolean;
     isPrimaryKey: boolean;
@@ -491,7 +486,6 @@ export interface CompatibilityResult {
     salesforceFieldName: string;
     targetColumnName: string;
     fieldType: string;
-    targetDataType: string;
     level: CompatibilityLevel;
     message: string;
 }
@@ -502,7 +496,6 @@ export interface BindingValidation {
     canActivate: boolean;
     blockers: string[];
     results: CompatibilityResult[];
-    validatedAgainstSchemaId: string | null;
 }
 
 // Writeback (the Writeback*DTO files in DTO/).
@@ -510,7 +503,6 @@ export interface BindingValidation {
 export type SyncDirection = "Inbound" | "TwoWay";
 export type FieldDirection = "TwoWay" | "InboundOnly" | "WritebackOnly";
 
-/** Also the answer of GET api/Bindings/{id}/writeback. */
 export interface WritebackSetup {
     bindingId: number;
     syncDirection: SyncDirection;
@@ -526,7 +518,6 @@ export interface WritebackSetup {
     /** What refuses Two-way as the Binding is now configured. */
     issues: WritebackIssue[];
     warnings: string[];
-    failureCount: number;
 }
 
 export interface WritebackField {
@@ -546,7 +537,6 @@ export interface WritebackRequiredField {
     salesforceFieldName: string;
     label: string | null;
     type: string;
-    suppliedByMapping: boolean;
     defaultValue: string | null;
     allowedValues: string[];
 }

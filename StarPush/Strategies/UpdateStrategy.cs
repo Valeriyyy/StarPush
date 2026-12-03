@@ -2,10 +2,7 @@ using Application.Targets;
 using Avro;
 using Avro.Generic;
 using com.sforce.eventbus;
-using Common;
-using Database;
 using Database.Models;
-using Database.Repositories;
 using Database.Repositories.Interfaces;
 using Salesforce.Avro;
 using StarPush.Extensions;
@@ -63,9 +60,8 @@ public class UpdateStrategy : IEventStrategy {
             changedFieldsList = ProcessChangedFields(record, changedFields, recSchema, pgFieldMappings);
         }
 
-        // Create RecordChangeSet with all record IDs
         var recordIdStrings = recordIds.Select(id => id.ToString() ?? string.Empty).ToList();
-        var changeSet = new RecordChangeSet(dbSchema.DbSchemaFullName, recordIdStrings, ChangeType.UPDATE);
+        var changeSet = new RecordChangeSet();
         foreach (var field in changedFieldsList) {
             changeSet.ChangedFields.Add(field);
         }
@@ -166,7 +162,7 @@ public class UpdateStrategy : IEventStrategy {
                 var fieldDoc = GetNestedFieldDocumentation(nestedRecordSchema, decodedField);
                 var convertedValue = FieldTypeConverter.ConvertValue(fieldValue, avroType, fieldDoc);
 
-                changedFields.Add(new ChangedField(pgFieldName, convertedValue, avroType));
+                changedFields.Add(new ChangedField(pgFieldName, convertedValue));
                 WriteLine($"      Mapped to: {pgFieldName} = {convertedValue} ({avroType})");
             } else {
                 _logger.LogWarning($"No mapping found for nested field '{sfNestedFieldKey}'");
@@ -198,7 +194,7 @@ public class UpdateStrategy : IEventStrategy {
                 var fieldDoc = GetFieldDocumentation(recSchema, fieldName);
                 var convertedValue = FieldTypeConverter.ConvertValue(fieldValue, avroType, fieldDoc);
 
-                changedFields.Add(new ChangedField(pgFieldName, convertedValue, avroType));
+                changedFields.Add(new ChangedField(pgFieldName, convertedValue));
                 WriteLine($"      Mapped to: {pgFieldName} = {convertedValue} ({avroType})");
             } else {
                 _logger.LogWarning("No mapping found for Salesforce field '{FieldName}'", fieldName);

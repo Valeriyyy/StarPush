@@ -82,7 +82,6 @@ public sealed class PipelineStatusService : IPipelineStatusService {
             Reasons = reasons,
             RunAsUsername = connection?.RunAsUsername,
             OrgUrl = connection?.OrgUrl,
-            OrgId = connection?.OrgId,
             LastConnectedAt = connection?.LastConnectedAt
         };
     }
@@ -116,7 +115,6 @@ public sealed class PipelineStatusService : IPipelineStatusService {
             Reasons = reasons,
             ChannelFullName = channel.FullName,
             MemberCount = channel.Members.Count,
-            CheckpointSavedAt = checkpoint?.SavedAt,
             CheckpointAge = age,
             CheckpointExpiresIn = expiresIn,
             StartingPoint = checkpoint is null ? channel.RestartFrom ?? channel.StartingPoint : null

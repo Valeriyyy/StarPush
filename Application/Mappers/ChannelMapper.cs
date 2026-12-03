@@ -61,12 +61,9 @@ public static class ChannelMapper {
             .ToList();
     }
 
-    public static ChannelStartDTO ToStartDto(this PlatformEventChannelEntity channel, Checkpoint? checkpoint,
-        bool canResume) => new() {
+    public static ChannelStartDTO ToStartDto(this PlatformEventChannelEntity channel, bool canResume) => new() {
         ChannelId = channel.Id,
         StartingPoint = channel.StartingPoint.ToString(),
-        HasCheckpoint = checkpoint is not null,
-        CheckpointSavedAt = checkpoint?.SavedAt,
         CanResume = canResume
     };
 }

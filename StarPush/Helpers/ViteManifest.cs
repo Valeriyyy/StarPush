@@ -34,19 +34,4 @@ public class ViteManifest {
         _manifests[distDir] = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, ViteManifestEntry>>(json) 
                               ?? new Dictionary<string, ViteManifestEntry>();
     }
-
-    public static void Reload(string? distDir = null)
-    {
-        lock (Lock)
-        {
-            if (distDir != null)
-            {
-                _manifests.Remove(distDir);
-            }
-            else
-            {
-                _manifests.Clear();
-            }
-        }
-    }
 }

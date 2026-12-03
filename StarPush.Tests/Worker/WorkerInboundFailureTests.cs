@@ -1,4 +1,3 @@
-using Application.Runtime;
 using Database.Models;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -29,7 +28,6 @@ public class WorkerInboundFailureTests {
             && f.ChangeType == null
             && f.RecordIds.Length == 0
             && f.Message.Length > 0), Arg.Any<CancellationToken>());
-        Assert.Equal(1, harness.Health.FailuresRecorded);
     }
 
     [Fact]

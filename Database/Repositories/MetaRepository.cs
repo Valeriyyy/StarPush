@@ -110,15 +110,6 @@ public class MetaRepository : IMetaRepository {
     }
 
     /// <summary>
-    /// Retrieves a Binding by the Avro schema's record name.
-    /// </summary>
-    public async Task<CDCSchema?> GetSchemaByRecordName(string recordName) {
-        return await QuerySingleBinding(
-            $"SELECT {BindingColumns} {BindingFrom} WHERE avro.record_name = @Value", recordName)
-            .ConfigureAwait(false);
-    }
-
-    /// <summary>
     /// Retrieves the Binding for an Entity. Entity name is unique across Bindings.
     /// </summary>
     public async Task<CDCSchema?> GetSchemaByEntityName(string entityName) {
@@ -170,33 +161,6 @@ public class MetaRepository : IMetaRepository {
         _cache.Set(SchemaCacheKeyPrefix, schemas, cacheOptions);
 
         return schemas.ToList();
-    }
-
-    public async Task<CDCSchema> CreateNewSchema(CDCSchema dbSchema) {
-        _cache.Remove(SchemaCacheKeyPrefix);
-
-        await using var connection = new NpgsqlConnection(_connectionString);
-
-        const string sql = @"
-            INSERT INTO salesforce.cdc_schemas (entity_name, db_schema_full_name, binding_state, soft_delete_enabled, soft_delete_column_name)
-            VALUES (@EntityName, @DbSchemaFullName, @BindingState, @SoftDeleteEnabled, @SoftDeleteColumnName)
-            RETURNING id as Id, entity_name as EntityName, db_schema_full_name as DbSchemaFullName, binding_state as BindingState, soft_delete_enabled as SoftDeleteEnabled, soft_delete_column_name as SoftDeleteColumnName;";
-
-        if (_debugQuery) {
-            _logger.LogInformation("QueryType: {QueryType}, SQL: {SQL}", "INSERT", sql);
-        }
-
-        var insertedRecord = await connection.QuerySingleAsync<CDCSchema>(
-            sql,
-            new {
-                dbSchema.EntityName,
-                dbSchema.DbSchemaFullName,
-                BindingState = dbSchema.BindingState.ToString(),
-                dbSchema.SoftDeleteEnabled,
-                dbSchema.SoftDeleteColumnName
-            }).ConfigureAwait(false);
-
-        return insertedRecord;
     }
 
     /// <summary>

@@ -2,9 +2,7 @@ using Application.Targets;
 using Avro;
 using Avro.Generic;
 using com.sforce.eventbus;
-using Database;
 using Database.Models;
-using Database.Repositories;
 using Database.Repositories.Interfaces;
 
 namespace StarPush.Strategies;

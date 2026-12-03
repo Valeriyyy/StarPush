@@ -33,9 +33,6 @@ internal sealed class InMemoryChannelMirror : IPlatformEventChannelRepository {
     public Task<PlatformEventChannelEntity?> GetChannelByIdAsync(int id, CancellationToken cancellationToken = default) =>
         Task.FromResult(WithMembers(_channels.FirstOrDefault(c => c.Id == id)));
 
-    public Task<PlatformEventChannelEntity?> GetChannelBySfIdAsync(string sfId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(_channels.FirstOrDefault(c => c.SfId == sfId));
-
     public Task<PlatformEventChannelEntity> UpsertChannelAsync(PlatformEventChannelEntity channel,
         CancellationToken cancellationToken = default) {
         var existing = _channels.FirstOrDefault(c => c.SfId == channel.SfId);
@@ -59,20 +56,12 @@ internal sealed class InMemoryChannelMirror : IPlatformEventChannelRepository {
         return Task.FromResult(_channels.RemoveAll(c => c.Id == id) > 0);
     }
 
-    public Task<bool> DeleteChannelBySfIdAsync(string sfId, CancellationToken cancellationToken = default) {
-        var channel = _channels.FirstOrDefault(c => c.SfId == sfId);
-        return channel is null ? Task.FromResult(false) : DeleteChannelAsync(channel.Id, cancellationToken);
-    }
-
     public Task<List<PlatformEventChannelMemberEntity>> GetMembersByChannelIdAsync(int channelId,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(_members.Where(m => m.ChannelId == channelId).ToList());
 
     public Task<PlatformEventChannelMemberEntity?> GetMemberByIdAsync(int id, CancellationToken cancellationToken = default) =>
         Task.FromResult(_members.FirstOrDefault(m => m.Id == id));
-
-    public Task<PlatformEventChannelMemberEntity?> GetMemberBySfIdAsync(string sfId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(_members.FirstOrDefault(m => m.SfId == sfId));
 
     public Task<PlatformEventChannelMemberEntity> UpsertMemberAsync(PlatformEventChannelMemberEntity member,
         CancellationToken cancellationToken = default) {

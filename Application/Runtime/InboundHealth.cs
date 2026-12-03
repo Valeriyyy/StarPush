@@ -17,7 +17,6 @@ public sealed class InboundHealth : IInboundHealth {
     private readonly TimeProvider _time;
     private volatile Snapshot _current;
     private long _eventsApplied;
-    private long _failuresRecorded;
     private DateTimeOffset? _lastHeardAt;
     private DateTimeOffset? _lastAppliedAt;
 
@@ -34,7 +33,6 @@ public sealed class InboundHealth : IInboundHealth {
     public DateTimeOffset StateSince => _current.Since;
     public DateTimeOffset StartedAt { get; }
     public long EventsApplied => Interlocked.Read(ref _eventsApplied);
-    public long FailuresRecorded => Interlocked.Read(ref _failuresRecorded);
 
     public DateTimeOffset? LastHeardAt {
         get { lock (_gate) { return _lastHeardAt; } }
@@ -60,6 +58,4 @@ public sealed class InboundHealth : IInboundHealth {
             }
         }
     }
-
-    public void Failed() => Interlocked.Increment(ref _failuresRecorded);
 }

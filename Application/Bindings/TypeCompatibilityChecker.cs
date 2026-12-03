@@ -1,5 +1,4 @@
 using Database.Models;
-using Database.Repositories;
 using Salesforce.Avro;
 using Salesforce.Writeback;
 
@@ -63,7 +62,6 @@ public static class TypeCompatibilityChecker {
             SalesforceFieldName = salesforceFieldName,
             TargetColumnName = column.ColumnName,
             FieldType = fieldType,
-            TargetDataType = column.DataType,
             Level = level,
             Message = message
         };
@@ -98,7 +96,6 @@ public static class TypeCompatibilityChecker {
             SalesforceFieldName = "MappedSFKey",
             TargetColumnName = column.ColumnName,
             FieldType = SalesforceFieldType.EntityId,
-            TargetDataType = column.DataType,
             Level = level,
             Message = message
         };
@@ -127,7 +124,6 @@ public static class TypeCompatibilityChecker {
             SalesforceFieldName = "SoftDelete",
             TargetColumnName = column.ColumnName,
             FieldType = SalesforceFieldType.Boolean,
-            TargetDataType = column.DataType,
             Level = level,
             Message = message
         };
@@ -156,7 +152,6 @@ public static class TypeCompatibilityChecker {
             SalesforceFieldName = salesforceFieldName,
             TargetColumnName = column.ColumnName,
             FieldType = fieldType,
-            TargetDataType = column.DataType,
             Level = level,
             Message = message
         };

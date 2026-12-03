@@ -39,7 +39,7 @@ public static class EntityFieldReader {
             }
 
             var doc = SalesforceFieldDoc.Parse(field.Documentation);
-            var members = UnionMembers(field.Schema, out var isNullable);
+            var members = UnionMembers(field.Schema);
 
             foreach (var member in members) {
                 if (member is RecordSchema nested) {
@@ -50,8 +50,6 @@ public static class EntityFieldReader {
                         // A scalar alongside a record in the same union (Account.Name) is documented with the
                         // record's type, which does not describe the scalar. Fall back to the Avro type.
                         FieldType = doc.FieldType.IsCompound() ? FromAvroType(member) : doc.FieldType,
-                        AvroType = AvroTypeName(member),
-                        IsNullable = isNullable,
                         FieldId = doc.FieldId
                     });
                 }
@@ -64,7 +62,7 @@ public static class EntityFieldReader {
     private static IEnumerable<EntityField> ReadCompoundChildren(string parentName, RecordSchema nested,
         SalesforceFieldDoc parentDoc) {
         foreach (var child in nested.Fields) {
-            var childMembers = UnionMembers(child.Schema, out var childNullable);
+            var childMembers = UnionMembers(child.Schema);
             // A compound child is always scalar — Salesforce nests records only one level deep.
             var childSchema = childMembers.FirstOrDefault(m => m is not RecordSchema);
             if (childSchema is null) {
@@ -81,8 +79,6 @@ public static class EntityFieldReader {
                 FieldType = childDoc.FieldType is SalesforceFieldType.Unknown
                     ? FromAvroType(childSchema)
                     : childDoc.FieldType,
-                AvroType = AvroTypeName(childSchema),
-                IsNullable = childNullable,
                 ParentName = parentName,
                 ChildName = child.Name,
                 FieldId = parentDoc.FieldId
@@ -91,28 +87,10 @@ public static class EntityFieldReader {
     }
 
     /// <summary>
-    /// Unwraps a union into its non-null members, reporting whether null was among them.
+    /// Unwraps a union into its non-null members.
     /// </summary>
-    private static List<Schema> UnionMembers(Schema schema, out bool isNullable) {
-        if (schema is not UnionSchema union) {
-            isNullable = false;
-            return [schema];
-        }
-
-        isNullable = union.Schemas.Any(s => s.Tag == Schema.Type.Null);
-        return union.Schemas.Where(s => s.Tag != Schema.Type.Null).ToList();
-    }
-
-    private static string AvroTypeName(Schema schema) => schema.Tag switch {
-        Schema.Type.String => "string",
-        Schema.Type.Long => "long",
-        Schema.Type.Int => "int",
-        Schema.Type.Double => "double",
-        Schema.Type.Float => "float",
-        Schema.Type.Boolean => "boolean",
-        Schema.Type.Bytes => "bytes",
-        _ => schema.Name
-    };
+    private static List<Schema> UnionMembers(Schema schema) =>
+        schema is UnionSchema union ? union.Schemas.Where(s => s.Tag != Schema.Type.Null).ToList() : [schema];
 
     private static SalesforceFieldType FromAvroType(Schema schema) => schema.Tag switch {
         Schema.Type.String => SalesforceFieldType.Text,

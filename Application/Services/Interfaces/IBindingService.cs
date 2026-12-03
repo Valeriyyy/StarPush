@@ -1,5 +1,5 @@
-using Application.Writeback;
 using Application.Bindings;
+using Application.Writeback;
 using DTO;
 
 namespace Application.Services.Interfaces;
@@ -96,9 +96,6 @@ public interface IBindingService {
     #endregion
 
     #region Primary channel
-
-    /// <summary>The Primary Channel's local ID, or null when none has been selected.</summary>
-    Task<int?> GetPrimaryChannelIdAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Leaves the application with no Primary Channel, so nothing streams. Keeps the channel's Checkpoint, so

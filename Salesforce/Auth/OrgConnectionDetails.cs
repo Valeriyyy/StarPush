@@ -21,12 +21,6 @@ public sealed record OrgConnectionDetails {
     /// <summary>Which Salesforce host this org authenticates against.</summary>
     public required SalesforceLoginHost LoginHost { get; init; }
 
-    /// <summary>The discovered instance URL, or null before the first successful token exchange.</summary>
-    public string? OrgUrl { get; init; }
-
-    /// <summary>The discovered org id, or null before the first successful token exchange.</summary>
-    public string? OrgId { get; init; }
-
     /// <summary>The Signing Certificate's SHA-256 fingerprint, for comparing against Salesforce on failure.</summary>
     public string? CertificateFingerprint { get; init; }
 

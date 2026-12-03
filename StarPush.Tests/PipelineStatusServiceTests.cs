@@ -169,7 +169,6 @@ public class PipelineStatusServiceTests {
         Assert.Equal(StageStatus.Ok, status.PrimaryChannel.Status);
         Assert.Equal("SyncChannel__chn", status.PrimaryChannel.ChannelFullName);
         Assert.Equal(3, status.PrimaryChannel.MemberCount);
-        Assert.Null(status.PrimaryChannel.CheckpointSavedAt);
         Assert.Equal(StartingPoint.Earliest, status.PrimaryChannel.StartingPoint);
     }
 

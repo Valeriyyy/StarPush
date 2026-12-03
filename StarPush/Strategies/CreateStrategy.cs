@@ -2,9 +2,7 @@ using Application.Targets;
 using Avro;
 using Avro.Generic;
 using com.sforce.eventbus;
-using Common;
 using Database.Models;
-using Database.Repositories;
 using Database.Repositories.Interfaces;
 using Salesforce.Avro;
 using StarPush.Extensions;
@@ -61,9 +59,8 @@ public class CreateStrategy : IEventStrategy {
         // For CREATE events, process ALL mapped fields (not just changed ones)
         var allChangedFields = ProcessAllFieldValues(record, recSchema, fieldMappings);
 
-        // Create RecordChangeSet with all record IDs
-        var changeSet = new RecordChangeSet(dbSchema.EntityName, recordIdStrings, ChangeType.CREATE);
-        changeSet.ChangedFields.Add(new ChangedField(sfMappedKey, recordIds[0].ToString() ?? string.Empty, "string"));
+        var changeSet = new RecordChangeSet();
+        changeSet.ChangedFields.Add(new ChangedField(sfMappedKey, recordIds[0].ToString() ?? string.Empty));
 
         foreach (var field in allChangedFields) {
             changeSet.ChangedFields.Add(field);
@@ -130,7 +127,7 @@ public class CreateStrategy : IEventStrategy {
                 var fieldDoc = GetFieldDocumentation(recSchema, field.Name);
                 var convertedValue = FieldTypeConverter.ConvertValue(fieldValue, avroType, fieldDoc);
 
-                changedFields.Add(new ChangedField(pgFieldName, convertedValue, avroType));
+                changedFields.Add(new ChangedField(pgFieldName, convertedValue));
                 WriteLine($"    Mapped to: {pgFieldName} = {convertedValue} ({avroType})");
             } else if (fieldValue != null) {
                 WriteLine($"    No mapping found for field: {field.Name}");
@@ -173,7 +170,7 @@ public class CreateStrategy : IEventStrategy {
                 var fieldDoc = GetNestedFieldDocumentation(nestedRecordSchema, nestedField.Name);
                 var convertedValue = FieldTypeConverter.ConvertValue(fieldValue, avroType, fieldDoc);
 
-                changedFields.Add(new ChangedField(pgFieldName, convertedValue, avroType));
+                changedFields.Add(new ChangedField(pgFieldName, convertedValue));
                 WriteLine($"        Mapped to: {pgFieldName} = {convertedValue} ({avroType})");
             } else if (fieldValue != null) {
                 WriteLine($"        No mapping found for nested field: {sfNestedFieldKey}");

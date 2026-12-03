@@ -15,7 +15,6 @@ public static class TargetMetadataMapper {
     public static TargetColumnDTO ToDto(this ColumnMetadata column, string? mappedSalesforceFieldName) => new() {
         ColumnName = column.ColumnName,
         DataType = column.DataType,
-        IsNullable = column.IsNullable,
         MaxLength = column.MaxLength,
         IsUnique = column.IsUnique,
         IsPrimaryKey = column.IsPrimaryKey,

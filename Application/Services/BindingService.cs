@@ -6,18 +6,17 @@ using Application.Targets;
 using Application.Writeback;
 using Avro;
 using Database.Models;
-using Database.Repositories;
 using Database.Repositories.Interfaces;
 using Database.Targets;
 using Database.Writeback;
 using DTO;
 using Microsoft.Extensions.Logging;
-using Salesforce.Avro;
 using Salesforce.Auth;
+using Salesforce.Avro;
 using Salesforce.Clients;
 using Salesforce.Writeback;
-using System.Data.Common;
 using System.ComponentModel.DataAnnotations;
+using System.Data.Common;
 
 namespace Application.Services;
 
@@ -195,14 +194,14 @@ public class BindingService : IBindingService {
 
         var result = new List<BindingDTO>(bindings.Count);
         foreach (var binding in bindings) {
-            result.Add(await LoadBindingDto(binding, cancellationToken).ConfigureAwait(false));
+            result.Add(await LoadBindingDto(binding).ConfigureAwait(false));
         }
         return result;
     }
 
     public async Task<BindingDTO> GetBindingAsync(int bindingId, CancellationToken cancellationToken = default) {
         var binding = await RequireBinding(bindingId).ConfigureAwait(false);
-        return await LoadBindingDto(binding, cancellationToken).ConfigureAwait(false);
+        return await LoadBindingDto(binding).ConfigureAwait(false);
     }
 
     public async Task<BindingDTO> CreateBindingAsync(int memberId, CreateBindingDTO dto,
@@ -229,7 +228,7 @@ public class BindingService : IBindingService {
             await _channels.SetMemberBindingAsync(memberId, existingForEntity.Id, cancellationToken).ConfigureAwait(false);
             _logger.LogInformation("Linked channel member {Member} to the existing Binding {BindingId} for {Entity}",
                 member.FullName, existingForEntity.Id, member.SelectedEntity);
-            return await LoadBindingDto(existingForEntity, cancellationToken).ConfigureAwait(false);
+            return await LoadBindingDto(existingForEntity).ConfigureAwait(false);
         }
 
         var targetTable = BuildFullName(dto.TargetSchema, dto.TargetTable);
@@ -259,7 +258,7 @@ public class BindingService : IBindingService {
 
         _logger.LogInformation("Created Binding {BindingId}: {Entity} -> {Table}", created.Id, created.EntityName, targetTable);
 
-        return await LoadBindingDto(created, cancellationToken).ConfigureAwait(false);
+        return await LoadBindingDto(created).ConfigureAwait(false);
     }
 
     public async Task<BindingDTO> SetFieldMappingsAsync(int bindingId, SetFieldMappingsDTO dto,
@@ -475,7 +474,7 @@ public class BindingService : IBindingService {
         _logger.LogInformation("Activated Binding {BindingId}: {Entity} -> {Table}",
             bindingId, binding.EntityName, binding.DbSchemaFullName);
 
-        return await LoadBindingDto(binding, cancellationToken).ConfigureAwait(false);
+        return await LoadBindingDto(binding).ConfigureAwait(false);
     }
 
     public async Task<BindingDTO> DeactivateAsync(int bindingId, CancellationToken cancellationToken = default) {
@@ -492,7 +491,7 @@ public class BindingService : IBindingService {
         binding.BindingState = BindingState.Inactive;
         _changeSignal.Signal();
 
-        return await LoadBindingDto(binding, cancellationToken).ConfigureAwait(false);
+        return await LoadBindingDto(binding).ConfigureAwait(false);
     }
 
     public async Task DeleteBindingAsync(int bindingId, CancellationToken cancellationToken = default) {
@@ -519,11 +518,6 @@ public class BindingService : IBindingService {
     #endregion
 
     #region Primary channel
-
-    public async Task<int?> GetPrimaryChannelIdAsync(CancellationToken cancellationToken = default) {
-        var channel = await _channels.GetPrimaryChannelAsync(cancellationToken).ConfigureAwait(false);
-        return channel?.Id;
-    }
 
     public async Task ClearPrimaryChannelAsync(CancellationToken cancellationToken = default) {
         await _channels.ClearPrimaryChannelAsync(cancellationToken).ConfigureAwait(false);
@@ -571,7 +565,7 @@ public class BindingService : IBindingService {
         var channel = await RequireChannel(channelId, cancellationToken).ConfigureAwait(false);
         var checkpoint = await _checkpoints.GetAsync(channel.Id, cancellationToken).ConfigureAwait(false);
 
-        return channel.ToStartDto(checkpoint,
+        return channel.ToStartDto(
             canResume: checkpoint is not null && !checkpoint.IsExpired(_time.GetUtcNow()));
     }
 
@@ -659,8 +653,7 @@ public class BindingService : IBindingService {
             ChannelFullName = channel.FullName,
             ChannelId = channel.Id,
             StartPosition = start,
-            ActiveBindingsBySchemaId = active,
-            ChannelEntityNames = entityNames
+            ActiveBindingsBySchemaId = active
         };
     }
 
@@ -733,8 +726,6 @@ public class BindingService : IBindingService {
 
         var assessment = await AssessWriteback(binding, mappings, WritebackSettings.Stored(binding, mappings, defaults),
             includeEnvironment: true, cancellationToken).ConfigureAwait(false);
-        var failures = await _failures.ListAsync(bindingId, cancellationToken).ConfigureAwait(false);
-
         var issues = assessment.Issues.ToList();
         if (assessment.CheckUnavailable is { } unavailable) {
             issues.Add(new WritebackIssueDTO { Message = $"Writeback could not be checked just now: {unavailable}" });
@@ -760,8 +751,7 @@ public class BindingService : IBindingService {
             }).ToList(),
             RequiredFields = assessment.RequiredFields,
             Issues = issues,
-            Warnings = assessment.Warnings,
-            FailureCount = failures.Count
+            Warnings = assessment.Warnings
         };
     }
 
@@ -806,7 +796,7 @@ public class BindingService : IBindingService {
             chosen[fieldDirection.SalesforceFieldName] = parsed;
         }
 
-        var settings = new WritebackSettings(SyncDirection.TwoWay, dto.WritebackKeyColumn, dto.WritebackKeySalesforceField,
+        var settings = new WritebackSettings(dto.WritebackKeyColumn, dto.WritebackKeySalesforceField,
             chosen, dto.WritebackDefaults.ToDictionary(d => d.SalesforceFieldName, d => d.Value, StringComparer.OrdinalIgnoreCase));
 
         var assessment = await AssessWriteback(binding, mappings, settings, includeEnvironment: true, cancellationToken)
@@ -982,12 +972,12 @@ public class BindingService : IBindingService {
     /// <summary>
     /// A Binding's Writeback settings: stored, or proposed by an edit.
     /// </summary>
-    private sealed record WritebackSettings(SyncDirection Direction, string? KeyColumn, string? KeyField,
+    private sealed record WritebackSettings(string? KeyColumn, string? KeyField,
         IReadOnlyDictionary<string, FieldDirection> Chosen, IReadOnlyDictionary<string, string> Defaults) {
 
         public static WritebackSettings Stored(CDCSchema binding, IEnumerable<MappedField> mappings,
             IEnumerable<WritebackDefault> defaults) => new(
-            binding.SyncDirection, binding.WritebackKeyColumn, binding.WritebackKeySalesforceField,
+            binding.WritebackKeyColumn, binding.WritebackKeySalesforceField,
             mappings.Where(m => m.SalesforceFieldName != KeyMapping.FieldName)
                 .ToDictionary(m => m.SalesforceFieldName, m => m.FieldDirection, StringComparer.OrdinalIgnoreCase),
             defaults.ToDictionary(d => d.SalesforceFieldName, d => d.Value, StringComparer.OrdinalIgnoreCase));
@@ -1090,7 +1080,6 @@ public class BindingService : IBindingService {
             var keyField = describe.Field(settings.KeyField!)!;
             assessment.Plan = new WritebackBindingPlan {
                 BindingId = binding.Id,
-                EntityName = binding.EntityName,
                 SourceObject = sourceObject,
                 Table = writebackTable,
                 TableName = binding.DbSchemaFullName,
@@ -1266,7 +1255,6 @@ public class BindingService : IBindingService {
                 SalesforceFieldName = field.Name,
                 Label = field.Label,
                 Type = field.Type,
-                SuppliedByMapping = bySupply,
                 DefaultValue = defaultValue,
                 AllowedValues = field.PicklistValues.Where(v => v.Active).Select(v => v.Value).ToList()
             });
@@ -1335,8 +1323,6 @@ public class BindingService : IBindingService {
                 $"No Avro Schema is available for {binding.EntityName}, so its fields cannot be checked.");
             return result;
         }
-
-        result.ValidatedAgainstSchemaId = avro.SchemaId;
 
         var entityFields = ReadFields(avro).ToDictionary(f => f.Name, StringComparer.OrdinalIgnoreCase);
         var columns = table.Columns.ToDictionary(c => c.ColumnName, StringComparer.OrdinalIgnoreCase);
@@ -1439,7 +1425,6 @@ public class BindingService : IBindingService {
                 SalesforceFieldName = "",
                 TargetColumnName = column.ColumnName,
                 FieldType = "",
-                TargetDataType = column.DataType,
                 Level = nameof(CompatibilityLevel.Warning),
                 Message = $"Column '{column.ColumnName}' is NOT NULL with no default and nothing is mapped to it, so inserts will fail."
             });
@@ -1466,7 +1451,7 @@ public class BindingService : IBindingService {
             }
         }
 
-        return await LoadBindingDto(binding, mappings, cancellationToken).ConfigureAwait(false);
+        return binding.ToDto(mappings, CountFields(binding));
     }
 
     /// <summary>Takes an Active Binding out of the worker's plan and marks it as needing attention.</summary>
@@ -1608,16 +1593,8 @@ public class BindingService : IBindingService {
             ? KeyColumnCandidates[0]
             : null;
 
-    private async Task<BindingDTO> LoadBindingDto(CDCSchema binding, CancellationToken cancellationToken) =>
-        await LoadBindingDto(binding, await ReadMappings(binding.Id).ConfigureAwait(false), cancellationToken)
-            .ConfigureAwait(false);
-
-    /// <summary>Reads the Channel Members pointing at a Binding, which its DTO lists alongside the mappings.</summary>
-    private async Task<BindingDTO> LoadBindingDto(CDCSchema binding, List<MappedField> mappings,
-        CancellationToken cancellationToken) {
-        var members = await _channels.GetMembersByBindingIdAsync(binding.Id, cancellationToken).ConfigureAwait(false) ?? [];
-        return binding.ToDto(mappings, members.Select(m => m.Id), CountFields(binding));
-    }
+    private async Task<BindingDTO> LoadBindingDto(CDCSchema binding) =>
+        binding.ToDto(await ReadMappings(binding.Id).ConfigureAwait(false), CountFields(binding));
 
     /// <summary>
     /// The flattened fields in the Avro Schema the Binding was last linked to. Read from the App Database, so

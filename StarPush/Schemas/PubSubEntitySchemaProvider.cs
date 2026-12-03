@@ -1,6 +1,5 @@
 using Application.Bindings;
 using Avro;
-using com.sforce.eventbus;
 using Database.Models;
 using Database.Repositories.Interfaces;
 using Grpc.Core;

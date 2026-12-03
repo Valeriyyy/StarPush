@@ -3,7 +3,6 @@ using Application.Connections;
 using Application.Services;
 using Application.Targets;
 using Database.Models;
-using Database.Repositories;
 using Database.Repositories.Interfaces;
 using Database.Targets;
 using DTO;
@@ -108,8 +107,7 @@ public class BindingServiceTests {
             Col("created_at", "timestamp without time zone"),
             Col("is_deleted", "boolean"),
             Col("employee_count", "integer")
-        ],
-        Constraints = []
+        ]
     };
 
     private static CDCSchema Binding(BindingState state = BindingState.Incomplete,
@@ -391,9 +389,9 @@ public class BindingServiceTests {
         // Tables are wherever the user put them; looking only in the engine's default schema hides the rest.
         _target.GetSchemaNames(Arg.Any<CancellationToken>()).Returns(["public", "salesforce"]);
         _target.GetSchemaMetadata("public", Arg.Any<CancellationToken>())
-            .Returns([new TableMetadata { SchemaName = "public", TableName = "audit_log", Columns = [], Constraints = [] }]);
+            .Returns([new TableMetadata { SchemaName = "public", TableName = "audit_log", Columns = [] }]);
         _target.GetSchemaMetadata("salesforce", Arg.Any<CancellationToken>())
-            .Returns([new TableMetadata { SchemaName = "salesforce", TableName = "account", Columns = [], Constraints = [] }]);
+            .Returns([new TableMetadata { SchemaName = "salesforce", TableName = "account", Columns = [] }]);
         _meta.GetCachedSchemas(Arg.Any<CancellationToken>()).Returns([Binding()]);
 
         var tables = await NewService().GetTargetTablesAsync(null, Ct);
@@ -405,7 +403,7 @@ public class BindingServiceTests {
     [Fact]
     public async Task GetTargetTables_NamingASchema_ListsOnlyThatSchema() {
         _target.GetSchemaMetadata("salesforce", Arg.Any<CancellationToken>())
-            .Returns([new TableMetadata { SchemaName = "salesforce", TableName = "account", Columns = [], Constraints = [] }]);
+            .Returns([new TableMetadata { SchemaName = "salesforce", TableName = "account", Columns = [] }]);
         _meta.GetCachedSchemas(Arg.Any<CancellationToken>()).Returns([]);
 
         var tables = await NewService().GetTargetTablesAsync("salesforce", Ct);
@@ -424,7 +422,7 @@ public class BindingServiceTests {
         _target.Engine.Returns(TargetDatabaseEngine.Sqlite);
         _target.GetSchemaNames(Arg.Any<CancellationToken>()).Returns([null]);
         _target.GetSchemaMetadata(Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns([new TableMetadata { SchemaName = null, TableName = "account", Columns = [], Constraints = [] }]);
+            .Returns([new TableMetadata { SchemaName = null, TableName = "account", Columns = [] }]);
 
         var boundBinding = Binding();
         boundBinding.DbSchemaFullName = "account";
@@ -599,7 +597,6 @@ public class BindingServiceTests {
 
         var result = await NewService().ValidateBindingAsync(BindingId, Ct);
 
-        Assert.Equal("SCHEMA_V1", result.ValidatedAgainstSchemaId);
     }
 
     [Fact]
@@ -1094,8 +1091,6 @@ public class BindingServiceTests {
         var plan = await NewService().GetSubscriptionPlanAsync(Ct);
 
         Assert.Empty(plan.ActiveBindingsBySchemaId);
-        // The Entity is still reported as carried, so the worker can log a skip rather than a mystery.
-        Assert.Contains(Entity, plan.ChannelEntityNames);
     }
 
     [Fact]
@@ -1333,8 +1328,6 @@ public class BindingServiceTests {
 
         var start = await NewService().GetChannelStartAsync(ChannelId, Ct);
 
-        Assert.True(start.HasCheckpoint);
-        Assert.Equal(checkpoint.SavedAt, start.CheckpointSavedAt);
         Assert.Equal(canResume, start.CanResume);
         Assert.Equal(nameof(StartingPoint.Latest), start.StartingPoint);
     }
@@ -1345,9 +1338,7 @@ public class BindingServiceTests {
 
         var start = await NewService().GetChannelStartAsync(ChannelId, Ct);
 
-        Assert.False(start.HasCheckpoint);
         Assert.False(start.CanResume);
-        Assert.Null(start.CheckpointSavedAt);
     }
 
     #endregion

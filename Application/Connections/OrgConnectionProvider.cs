@@ -67,8 +67,6 @@ public sealed class OrgConnectionProvider : IOrgConnectionProvider {
             RunAsUsername = connection.RunAsUsername,
             SigningPrivateKeyPem = privateKeyPem,
             LoginHost = SalesforceLoginHost.For(connection.IsSandbox),
-            OrgUrl = connection.OrgUrl,
-            OrgId = connection.OrgId,
             CertificateFingerprint = connection.CertificateFingerprint
         };
     }

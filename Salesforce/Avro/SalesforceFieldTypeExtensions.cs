@@ -18,11 +18,4 @@ public static class SalesforceFieldTypeExtensions {
     public static bool IsCompound(this SalesforceFieldType type) => type is
         SalesforceFieldType.Address or SalesforceFieldType.Location or
         SalesforceFieldType.PersonName or SalesforceFieldType.ComplexValueType;
-
-    /// <summary>True for the types whose value is written as text.</summary>
-    public static bool IsTextual(this SalesforceFieldType type) => type is
-        SalesforceFieldType.Text or SalesforceFieldType.StringPlusClob or SalesforceFieldType.Email or
-        SalesforceFieldType.Url or SalesforceFieldType.Phone or SalesforceFieldType.EntityId or
-        SalesforceFieldType.ExternalId or SalesforceFieldType.DynamicEnum or
-        SalesforceFieldType.StaticEnum or SalesforceFieldType.MultiEnum;
 }

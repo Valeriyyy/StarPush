@@ -97,22 +97,6 @@ public class PlatformEventChannelRepository : IPlatformEventChannelRepository {
     }
 
     /// <summary>
-    /// Retrieves a channel by its Salesforce ID, without its members.
-    /// </summary>
-    public async Task<PlatformEventChannelEntity?> GetChannelBySfIdAsync(string sfId, CancellationToken cancellationToken = default) {
-        var sql = $@"
-            SELECT {ChannelColumns}
-            FROM salesforce.platform_event_channels
-            WHERE sf_id = @SfId";
-
-        LogQuery("SELECT", sql, new { SfId = sfId });
-
-        await using var connection = new NpgsqlConnection(_connectionString);
-        return await connection.QuerySingleOrDefaultAsync<PlatformEventChannelEntity>(
-            new CommandDefinition(sql, new { SfId = sfId }, cancellationToken: cancellationToken)).ConfigureAwait(false);
-    }
-
-    /// <summary>
     /// Inserts or updates a channel keyed on its Salesforce ID, so resync is idempotent.
     /// </summary>
     public async Task<PlatformEventChannelEntity> UpsertChannelAsync(PlatformEventChannelEntity channel, CancellationToken cancellationToken = default) {
@@ -171,20 +155,6 @@ public class PlatformEventChannelRepository : IPlatformEventChannelRepository {
     }
 
     /// <summary>
-    /// Deletes a channel by its Salesforce ID. Members cascade.
-    /// </summary>
-    public async Task<bool> DeleteChannelBySfIdAsync(string sfId, CancellationToken cancellationToken = default) {
-        const string sql = "DELETE FROM salesforce.platform_event_channels WHERE sf_id = @SfId";
-
-        LogQuery("DELETE", sql, new { SfId = sfId });
-
-        await using var connection = new NpgsqlConnection(_connectionString);
-        var affectedRows = await connection.ExecuteAsync(
-            new CommandDefinition(sql, new { SfId = sfId }, cancellationToken: cancellationToken)).ConfigureAwait(false);
-        return affectedRows > 0;
-    }
-
-    /// <summary>
     /// Deletes mirrored channels whose Salesforce IDs are absent from the supplied set — the rows for
     /// channels that were removed in Salesforce since the last sync.
     /// </summary>
@@ -239,22 +209,6 @@ public class PlatformEventChannelRepository : IPlatformEventChannelRepository {
         await using var connection = new NpgsqlConnection(_connectionString);
         return await connection.QuerySingleOrDefaultAsync<PlatformEventChannelMemberEntity>(
             new CommandDefinition(sql, new { Id = id }, cancellationToken: cancellationToken)).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Retrieves a channel member by its Salesforce ID.
-    /// </summary>
-    public async Task<PlatformEventChannelMemberEntity?> GetMemberBySfIdAsync(string sfId, CancellationToken cancellationToken = default) {
-        var sql = $@"
-            SELECT {MemberColumns}
-            FROM salesforce.platform_event_channel_members
-            WHERE sf_id = @SfId";
-
-        LogQuery("SELECT", sql, new { SfId = sfId });
-
-        await using var connection = new NpgsqlConnection(_connectionString);
-        return await connection.QuerySingleOrDefaultAsync<PlatformEventChannelMemberEntity>(
-            new CommandDefinition(sql, new { SfId = sfId }, cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>

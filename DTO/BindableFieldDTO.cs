@@ -13,11 +13,6 @@ public record BindableFieldDTO {
     /// <summary>The semantic Salesforce type, e.g. "DateOnly", "Currency", "EntityId".</summary>
     public string FieldType { get; set; } = "";
 
-    /// <summary>The Avro wire type the value arrives as. Never enough on its own to judge a mapping by.</summary>
-    public string AvroType { get; set; } = "";
-
-    public bool IsNullable { get; set; }
-
     /// <summary>The compound parent this field was flattened out of, or null for a top-level field.</summary>
     public string? ParentName { get; set; }
 

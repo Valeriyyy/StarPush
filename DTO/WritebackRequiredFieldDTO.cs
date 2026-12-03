@@ -6,9 +6,6 @@ public record WritebackRequiredFieldDTO {
     public string? Label { get; set; }
     public string Type { get; set; } = "";
 
-    /// <summary>True when a Field Mapping that carries Writeback supplies it.</summary>
-    public bool SuppliedByMapping { get; set; }
-
     public string? DefaultValue { get; set; }
 
     /// <summary>Picklist values Salesforce accepts, so the editor can offer a real one as the default.</summary>

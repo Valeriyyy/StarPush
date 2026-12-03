@@ -13,8 +13,7 @@ public sealed record StageView(
     string? Problem,
     string? WhatToDo,
     string? ActionLabel,
-    string? ActionHref,
-    IReadOnlyList<string> WaitingOn) {
+    string? ActionHref) {
 
     public static StageView For(StageState stage, DateTimeOffset now) {
         var waitingOn = stage.WaitingOn.Select(StagePages.Title).ToList();
@@ -30,8 +29,7 @@ public sealed record StageView(
             hasProblem ? string.Join(" ", wording.Select(w => w.Problem)) : null,
             hasProblem ? string.Join(" ", wording.Select(w => w.WhatToDo).Distinct()) : null,
             hasProblem ? ActionLabelFor(stage) : null,
-            hasProblem ? StagePages.Href(stage.Stage) : null,
-            waitingOn);
+            hasProblem ? StagePages.Href(stage.Stage) : null);
     }
 
     #region Summary

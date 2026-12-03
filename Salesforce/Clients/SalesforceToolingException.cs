@@ -20,12 +20,6 @@ public sealed class SalesforceToolingException : Exception {
         RawBody = rawBody;
     }
 
-    /// <summary>
-    /// The first Salesforce error code, if any. Useful for callers that branch on specific codes
-    /// such as DUPLICATE_DEVELOPER_NAME or INSUFFICIENT_ACCESS.
-    /// </summary>
-    public string? ErrorCode => Errors.Count > 0 ? Errors[0].ErrorCode : null;
-
     private static string BuildMessage(HttpStatusCode statusCode, IReadOnlyList<ToolingError> errors, string? rawBody) {
         if (errors.Count > 0) {
             var detail = string.Join("; ", errors.Select(e => $"{e.ErrorCode}: {e.Message}"));

@@ -1,6 +1,6 @@
+using Newtonsoft.Json;
 using System.Security.Cryptography;
 using System.Text;
-using Newtonsoft.Json;
 
 namespace Salesforce.Auth;
 

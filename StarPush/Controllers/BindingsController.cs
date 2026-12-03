@@ -31,45 +31,7 @@ public class BindingsController : ControllerBase {
         _logger = logger;
     }
 
-    #region Discovery
-
-    /// <summary>The Entity fields a Channel Member can map, already flattened, with their Field Types.</summary>
-    [HttpGet("members/{memberId:int}/bindable-fields")]
-    public Task<ActionResult<IReadOnlyList<BindableFieldDTO>>> GetBindableFields(int memberId, CancellationToken ct) =>
-        Execute(() => _bindings.GetBindableFieldsAsync(memberId, ct));
-
-    /// <summary>
-    /// Tables in the Target Database, each marked with the Entity already bound to it. Without <c>schema</c>,
-    /// the tables of every user schema.
-    /// </summary>
-    [HttpGet("target-tables")]
-    public Task<ActionResult<IReadOnlyList<TargetTableDTO>>> GetTargetTables(
-        [FromQuery] string? schema, CancellationToken ct) =>
-        Execute(() => _bindings.GetTargetTablesAsync(schema, ct));
-
-    /// <summary>
-    /// Columns of one Target Table, each marked with the Salesforce field mapped to it.
-    /// </summary>
-    /// <remarks>
-    /// Schema is a query parameter, not a route segment, precisely so it can be omitted — an empty route
-    /// segment between two slashes cannot represent "no schema" for an engine with no schema concept.
-    /// </remarks>
-    [HttpGet("target-tables/{table}/columns")]
-    public Task<ActionResult<IReadOnlyList<TargetColumnDTO>>> GetTargetColumns(
-        string table, [FromQuery] string? schema, [FromQuery] int? bindingId, CancellationToken ct) =>
-        Execute(() => _bindings.GetTargetColumnsAsync(schema, table, bindingId, ct));
-
-    #endregion
-
     #region Bindings
-
-    [HttpGet]
-    public Task<ActionResult<IReadOnlyList<BindingDTO>>> GetBindings(CancellationToken ct) =>
-        Execute(() => _bindings.GetBindingsAsync(ct));
-
-    [HttpGet("{bindingId:int}")]
-    public Task<ActionResult<BindingDTO>> GetBinding(int bindingId, CancellationToken ct) =>
-        Execute(() => _bindings.GetBindingAsync(bindingId, ct));
 
     /// <summary>Creates an Incomplete Binding for a Channel Member's Entity.</summary>
     [HttpPost("members/{memberId:int}")]
@@ -118,24 +80,12 @@ public class BindingsController : ControllerBase {
     #region Writeback
 
     /// <summary>
-    /// What the editor needs to offer Two-way: whether it can be chosen, the Writeback Key choices, each field's
-    /// effective direction, the required Salesforce fields and whatever stands in the way.
-    /// </summary>
-    [HttpGet("{bindingId:int}/writeback")]
-    public Task<ActionResult<WritebackSetupDTO>> GetWritebackSetup(int bindingId, CancellationToken ct) =>
-        Execute(() => _bindings.GetWritebackSetupAsync(bindingId, ct));
-
-    /// <summary>
     /// Sets the Sync Direction. A refused Two-way answers 400 with every issue, each database prerequisite with
     /// the SQL that fixes it.
     /// </summary>
     [HttpPut("{bindingId:int}/sync-direction")]
     public Task<ActionResult<BindingDTO>> SetSyncDirection(int bindingId, [FromBody] SetSyncDirectionDTO dto, CancellationToken ct) =>
         Execute(() => _bindings.SetSyncDirectionAsync(bindingId, dto, ct));
-
-    [HttpGet("writeback-failures")]
-    public Task<ActionResult<IReadOnlyList<WritebackFailureDTO>>> GetWritebackFailures([FromQuery] int? bindingId, CancellationToken ct) =>
-        Execute(() => _bindings.GetWritebackFailuresAsync(bindingId, ct));
 
     /// <summary>Sends the failed row's current values again.</summary>
     [HttpPost("writeback-failures/{failureId:int}/retry")]
@@ -158,11 +108,6 @@ public class BindingsController : ControllerBase {
 
     #region Primary channel
 
-    /// <summary>The Primary Channel's local ID, or null when none has been selected.</summary>
-    [HttpGet("primary-channel")]
-    public Task<ActionResult<int?>> GetPrimaryChannel(CancellationToken ct) =>
-        Execute(() => _bindings.GetPrimaryChannelIdAsync(ct));
-
     /// <summary>
     /// Selects the Primary Channel. The worker picks this up without a restart. When the channel still has a
     /// Checkpoint, <c>start</c> chooses Resume (the default), Earliest or Latest.
@@ -175,11 +120,6 @@ public class BindingsController : ControllerBase {
     [HttpDelete("primary-channel")]
     public Task<ActionResult> ClearPrimaryChannel(CancellationToken ct) =>
         Execute(() => _bindings.ClearPrimaryChannelAsync(ct));
-
-    /// <summary>Whether a channel has a Checkpoint, when it was saved, whether it can be resumed, and its Starting Point.</summary>
-    [HttpGet("channels/{channelId:int}/start")]
-    public Task<ActionResult<ChannelStartDTO>> GetChannelStart(int channelId, CancellationToken ct) =>
-        Execute(() => _bindings.GetChannelStartAsync(channelId, ct));
 
     /// <summary>Sets where the worker begins a channel that has no Checkpoint: Latest or Earliest.</summary>
     [HttpPut("channels/{channelId:int}/starting-point")]

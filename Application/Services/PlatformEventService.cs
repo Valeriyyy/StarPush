@@ -59,18 +59,6 @@ public class PlatformEventService : IPlatformEventService {
         _repo.GetChannelByIdAsync(id, cancellationToken);
 
     /// <summary>
-    /// Creates a channel in Salesforce and mirrors it locally. If a channel with the same developer name
-    /// already exists in Salesforce — e.g. left behind after the local mirror was deleted and the user is
-    /// re-creating the org connection — it is adopted, along with any members it already has, instead of
-    /// failing on a duplicate-value error from Salesforce.
-    /// </summary>
-    public async Task<PlatformEventChannelEntity> CreateChannelAsync(CreateChannelDTO request, CancellationToken cancellationToken = default) {
-        ArgumentNullException.ThrowIfNull(request);
-        var (channel, _) = await CreateOrAdoptAsync(request, cancellationToken).ConfigureAwait(false);
-        return channel;
-    }
-
-    /// <summary>
     /// Creates (or adopts) a Change Data Capture Channel, sets where it starts, and optionally makes it the Primary
     /// Channel. A Channel new to the Mirror has no Checkpoint — one never outlives its Mirror row — so there is no
     /// Resume choice to make and it can become the Primary Channel directly.
@@ -224,48 +212,6 @@ public class PlatformEventService : IPlatformEventService {
     #endregion
 
     #region Members
-
-    public async Task<List<PlatformEventChannelMemberEntity>> GetChannelMembersAsync(int channelId, CancellationToken cancellationToken = default) {
-        await RequireChannelAsync(channelId, cancellationToken).ConfigureAwait(false);
-        return await _repo.GetMembersByChannelIdAsync(channelId, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Adds an event/entity to a channel in Salesforce and mirrors the member locally.
-    /// </summary>
-    public async Task<PlatformEventChannelMemberEntity> AddChannelMemberAsync(int channelId, CreateChannelMemberDTO request, CancellationToken cancellationToken = default) {
-        ArgumentNullException.ThrowIfNull(request);
-
-        var channel = await RequireChannelAsync(channelId, cancellationToken).ConfigureAwait(false);
-
-        var selectedEntity = request.SelectedEntity?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(selectedEntity)) {
-            throw new ValidationException("SelectedEntity is required.");
-        }
-        ValidateEntityMatchesChannelType(selectedEntity, channel.ChannelType);
-
-        var metadata = new PlatformEventChannelMemberMetadata {
-            EventChannel = channel.FullName,
-            SelectedEntity = selectedEntity,
-            FilterExpression = string.IsNullOrWhiteSpace(request.FilterExpression) ? null : request.FilterExpression.Trim(),
-            EnrichedFields = ChannelMapper.ToEnrichedFields(request.EnrichedFields)
-        };
-
-        var fullName = SalesforceToolingClient.BuildMemberFullName(channel.FullName, selectedEntity);
-
-        var saveResult = await _toolingClient
-            .CreateChannelMemberAsync(fullName, metadata, cancellationToken).ConfigureAwait(false);
-
-        var created = await _toolingClient.GetChannelMemberAsync(saveResult.Id!, cancellationToken).ConfigureAwait(false)
-                      ?? throw new InvalidOperationException(
-                          $"Channel member {saveResult.Id} was created but could not be read back from Salesforce.");
-
-        var mirrored = await MirrorMemberAsync(created.ToEntity(channel.Id, fullName), cancellationToken).ConfigureAwait(false);
-        if (channel.IsPrimary) {
-            _changeSignal.Signal();
-        }
-        return mirrored;
-    }
 
     public async Task<AddChannelMembersResultDTO> AddChannelMembersAsync(int channelId, AddChannelMembersDTO request,
         CancellationToken cancellationToken = default) {

@@ -128,7 +128,7 @@ public class BindingServiceWritebackTests {
     }
 
     private static TableMetadata AccountTable() => new() {
-        SchemaName = "salesforce", TableName = "account", Constraints = [],
+        SchemaName = "salesforce", TableName = "account",
         Columns = [
             Col("id", "integer", unique: true),
             Col("sf_id", "character varying", unique: true, maxLength: 18),
@@ -223,7 +223,6 @@ public class BindingServiceWritebackTests {
 
         var required = Assert.Single(setup.RequiredFields);
         Assert.Equal("Name", required.SalesforceFieldName);
-        Assert.False(required.SuppliedByMapping);
         Assert.Null(required.DefaultValue);
     }
 

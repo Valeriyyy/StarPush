@@ -1,7 +1,6 @@
 using Dapper;
 using Database.Models;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace Database.Repositories;
@@ -84,7 +83,7 @@ public class SqliteRepository : RepositoryBase {
 
     #region Meta Queries
     /// <summary>
-    /// Retrieves complete metadata for a specific table including columns and constraints.
+    /// Retrieves complete metadata for a specific table including its columns.
     /// </summary>
     /// <remarks>
     /// SQLite has no schema concept, so <paramref name="schemaName"/> is accepted only for interface
@@ -97,7 +96,6 @@ public class SqliteRepository : RepositoryBase {
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
 
         var columns = await GetTableColumns(connection, tableName, cancellationToken).ConfigureAwait(false);
-        var constraints = await GetTableConstraints(connection, tableName, cancellationToken).ConfigureAwait(false);
 
         if (!columns.Any()) {
             return null; // Table doesn't exist
@@ -106,8 +104,7 @@ public class SqliteRepository : RepositoryBase {
         return new TableMetadata {
             SchemaName = null,
             TableName = tableName,
-            Columns = columns,
-            Constraints = constraints
+            Columns = columns
         };
     }
 
@@ -168,33 +165,6 @@ public class SqliteRepository : RepositoryBase {
     }
 
     /// <summary>
-    /// Retrieves all constraints for a specific table.
-    /// </summary>
-    private async Task<List<ConstraintMetadata>> GetTableConstraints(SqliteConnection connection, string tableName, CancellationToken cancellationToken = default) {
-        const string sql = "PRAGMA foreign_key_list({0})";
-        var pragmaSql = string.Format(sql, tableName);
-
-        var fkRows = (await connection.QueryAsync<dynamic>(pragmaSql).ConfigureAwait(false)).ToList();
-
-        var constraints = new List<ConstraintMetadata>();
-
-        // Add foreign key constraints
-        foreach (var row in fkRows) {
-            var constraintName = $"fk_{tableName}_{row.from}";
-            
-            constraints.Add(new ConstraintMetadata {
-                ConstraintName = constraintName,
-                ConstraintType = "FOREIGN KEY",
-                Columns = [(string)row.from],
-                ReferencedTableName = (string)row.table,
-                ReferencedColumns = [(string)row.to]
-            });
-        }
-
-        return constraints;
-    }
-
-    /// <summary>
     /// Retrieves constraints specific to a single column.
     /// </summary>
     private async Task<List<ColumnConstraint>> GetColumnConstraints(SqliteConnection connection, string tableName, string columnName, CancellationToken cancellationToken = default) {
@@ -219,32 +189,5 @@ public class SqliteRepository : RepositoryBase {
         return constraints;
     }
 
-    /// <summary>
-    /// Retrieves only the foreign key relationships for a table.
-    /// </summary>
-    public override async Task<List<ConstraintMetadata>> GetForeignKeys(string tableName, string? schemaName = null) {
-        await using var connection = new SqliteConnection(_connectionString);
-
-        const string sql = "PRAGMA foreign_key_list({0})";
-        var pragmaSql = string.Format(sql, tableName);
-
-        var fkRows = (await connection.QueryAsync<dynamic>(pragmaSql).ConfigureAwait(false)).ToList();
-
-        var foreignKeys = new List<ConstraintMetadata>();
-
-        foreach (var row in fkRows) {
-            var constraintName = $"fk_{tableName}_{row.from}";
-            
-            foreignKeys.Add(new ConstraintMetadata {
-                ConstraintName = constraintName,
-                ConstraintType = "FOREIGN KEY",
-                Columns = [(string)row.from],
-                ReferencedTableName = (string)row.table,
-                ReferencedColumns = [(string)row.to]
-            });
-        }
-
-        return foreignKeys;
-    }
     #endregion
 }

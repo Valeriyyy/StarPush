@@ -1,6 +1,5 @@
 using Application.Bindings;
 using Database.Models;
-using Database.Repositories;
 using Salesforce.Avro;
 
 namespace StarPush.Tests;

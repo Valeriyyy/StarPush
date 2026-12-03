@@ -1,6 +1,5 @@
 using Dapper;
 using Database.Models;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
@@ -147,7 +146,7 @@ public class PostgresRepository : RepositoryBase {
     
     #region Meta Queries
     /// <summary>
-    /// Retrieves complete metadata for a specific table including columns and constraints.
+    /// Retrieves complete metadata for a specific table including its columns.
     /// </summary>
     public override async Task<TableMetadata?> GetTableMetadata(string tableName, string? schemaName = null, CancellationToken cancellationToken = default) {
         schemaName ??= DefaultSchema;
@@ -156,7 +155,6 @@ public class PostgresRepository : RepositoryBase {
         await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
 
         var columns = await GetTableColumns(connection, schemaName, tableName, cancellationToken).ConfigureAwait(false);
-        var constraints = await GetTableConstraints(connection, schemaName, tableName, cancellationToken).ConfigureAwait(false);
 
         if (!columns.Any()) {
             return null; // Table doesn't exist
@@ -165,8 +163,7 @@ public class PostgresRepository : RepositoryBase {
         return new TableMetadata {
             SchemaName = schemaName,
             TableName = tableName,
-            Columns = columns,
-            Constraints = constraints
+            Columns = columns
         };
     }
 
@@ -260,53 +257,6 @@ public class PostgresRepository : RepositoryBase {
     }
 
     /// <summary>
-    /// Retrieves all constraints for a specific table.
-    /// </summary>
-    private async Task<List<ConstraintMetadata>> GetTableConstraints(NpgsqlConnection connection, string schemaName, string tableName, CancellationToken cancellationToken = default) {
-        const string sql = @"
-            SELECT 
-                tc.constraint_name as ConstraintName,
-                tc.constraint_type as ConstraintType,
-                string_agg(kcu.column_name, ', ') as ColumnList,
-                ccu.table_name as ReferencedTableName,
-                ccu.column_name as ReferencedColumnName
-            FROM information_schema.table_constraints tc
-            LEFT JOIN information_schema.key_column_usage kcu 
-                ON tc.constraint_name = kcu.constraint_name
-                AND tc.table_schema = kcu.table_schema
-            LEFT JOIN information_schema.constraint_column_usage ccu
-                ON tc.constraint_name = ccu.constraint_name
-                AND tc.table_schema = ccu.table_schema
-            WHERE tc.table_schema = @SchemaName
-            AND tc.table_name = @TableName
-            GROUP BY tc.constraint_name, tc.constraint_type, ccu.table_name, ccu.column_name
-            ORDER BY tc.constraint_type, tc.constraint_name";
-
-        var constraintRows = (await connection.QueryAsync<dynamic>(
-            sql,
-            new { SchemaName = schemaName, TableName = tableName },
-            commandTimeout: 30
-        ).ConfigureAwait(false)).ToList();
-
-        var constraints = new List<ConstraintMetadata>();
-        foreach (var row in constraintRows) {
-            var columns = ((string)row.ColumnList ?? "").Split(", ", StringSplitOptions.RemoveEmptyEntries).ToList();
-            
-            constraints.Add(new ConstraintMetadata {
-                ConstraintName = row.ConstraintName,
-                ConstraintType = row.ConstraintType,
-                Columns = columns,
-                ReferencedTableName = row.ReferencedTableName,
-                ReferencedColumns = string.IsNullOrEmpty(row.ReferencedColumnName)
-                    ? []
-                    : [row.ReferencedColumnName]
-            });
-        }
-
-        return constraints;
-    }
-
-    /// <summary>
     /// Retrieves constraints specific to a single column.
     /// </summary>
     private async Task<List<ColumnConstraint>> GetColumnConstraints(NpgsqlConnection connection, string schemaName, string tableName, string columnName, CancellationToken cancellationToken = default) {
@@ -335,55 +285,5 @@ public class PostgresRepository : RepositoryBase {
         ).ConfigureAwait(false)).ToList();
     }
 
-    /// <summary>
-    /// Retrieves only the foreign key relationships for a table.
-    /// </summary>
-    public override async Task<List<ConstraintMetadata>> GetForeignKeys(string tableName, string? schemaName = null) {
-        schemaName ??= DefaultSchema;
-
-        await using var connection = CreateConnection();
-
-        const string sql = @"
-            SELECT 
-                tc.constraint_name as ConstraintName,
-                'FOREIGN KEY' as ConstraintType,
-                string_agg(kcu.column_name, ', ') as ColumnList,
-                ccu.table_name as ReferencedTableName,
-                string_agg(ccu.column_name, ', ') as ReferencedColumnList
-            FROM information_schema.table_constraints tc
-            JOIN information_schema.key_column_usage kcu 
-                ON tc.constraint_name = kcu.constraint_name
-                AND tc.table_schema = kcu.table_schema
-            JOIN information_schema.constraint_column_usage ccu
-                ON tc.constraint_name = ccu.constraint_name
-                AND tc.table_schema = ccu.table_schema
-            WHERE tc.table_schema = @SchemaName
-            AND tc.table_name = @TableName
-            AND tc.constraint_type = 'FOREIGN KEY'
-            GROUP BY tc.constraint_name, ccu.table_name
-            ORDER BY tc.constraint_name";
-
-        var foreignKeyRows = (await connection.QueryAsync<dynamic>(
-            sql,
-            new { SchemaName = schemaName, TableName = tableName },
-            commandTimeout: 30
-        ).ConfigureAwait(false)).ToList();
-
-        var foreignKeys = new List<ConstraintMetadata>();
-        foreach (var row in foreignKeyRows) {
-            var columns = ((string)row.ColumnList ?? "").Split(", ", StringSplitOptions.RemoveEmptyEntries).ToList();
-            var refColumns = ((string)row.ReferencedColumnList ?? "").Split(", ", StringSplitOptions.RemoveEmptyEntries).ToList();
-            
-            foreignKeys.Add(new ConstraintMetadata {
-                ConstraintName = row.ConstraintName,
-                ConstraintType = "FOREIGN KEY",
-                Columns = columns,
-                ReferencedTableName = row.ReferencedTableName,
-                ReferencedColumns = refColumns
-            });
-        }
-
-        return foreignKeys;
-    }
     #endregion
 }

@@ -61,11 +61,6 @@ public class TargetConnection {
     public DateTime? DateUpdated { get; set; }
 
     /// <summary>
-    /// True when the last proof succeeded and nothing has failed since. The worker streams only when this is.
-    /// </summary>
-    public bool IsUsable => ConnectionState == ConnectionState.Connected;
-
-    /// <summary>
     /// The parts of a Target Connection that name <em>which</em> database it reaches. Changing any of them
     /// destroys every Binding; see docs/adr/0004.
     /// </summary>

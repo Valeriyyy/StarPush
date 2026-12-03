@@ -1,5 +1,5 @@
-using System.Data.Common;
 using Database.Targets;
+using System.Data.Common;
 
 namespace Application.Targets;
 

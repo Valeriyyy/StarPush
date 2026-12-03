@@ -9,17 +9,14 @@ namespace Database.Repositories.Interfaces;
 public interface IPlatformEventChannelRepository {
     Task<List<PlatformEventChannelEntity>> GetChannelsAsync(CancellationToken cancellationToken = default);
     Task<PlatformEventChannelEntity?> GetChannelByIdAsync(int id, CancellationToken cancellationToken = default);
-    Task<PlatformEventChannelEntity?> GetChannelBySfIdAsync(string sfId, CancellationToken cancellationToken = default);
 
     /// <summary>Inserts or updates a channel, keyed on its Salesforce ID.</summary>
     Task<PlatformEventChannelEntity> UpsertChannelAsync(PlatformEventChannelEntity channel, CancellationToken cancellationToken = default);
 
     Task<bool> DeleteChannelAsync(int id, CancellationToken cancellationToken = default);
-    Task<bool> DeleteChannelBySfIdAsync(string sfId, CancellationToken cancellationToken = default);
 
     Task<List<PlatformEventChannelMemberEntity>> GetMembersByChannelIdAsync(int channelId, CancellationToken cancellationToken = default);
     Task<PlatformEventChannelMemberEntity?> GetMemberByIdAsync(int id, CancellationToken cancellationToken = default);
-    Task<PlatformEventChannelMemberEntity?> GetMemberBySfIdAsync(string sfId, CancellationToken cancellationToken = default);
 
     /// <summary>Inserts or updates a channel member, keyed on its Salesforce ID.</summary>
     Task<PlatformEventChannelMemberEntity> UpsertMemberAsync(PlatformEventChannelMemberEntity member, CancellationToken cancellationToken = default);

@@ -66,8 +66,8 @@ public class PlatformEventChannelTests {
     public async Task CreateChannel_RejectsInvalidFullName(string fullName) {
         var harness = new Harness();
 
-        await Assert.ThrowsAsync<ValidationException>(() => harness.Service.CreateChannelAsync(
-            new CreateChannelDTO { FullName = fullName, Label = "Test", ChannelType = "data" }, Ct));
+        await Assert.ThrowsAsync<ValidationException>(() => harness.Service.CreateDataChannelAsync(
+            new NewChannelDTO { FullName = fullName, Label = "Test" }, Ct));
 
         Assert.False(harness.CalledSalesforce);
     }
@@ -76,33 +76,8 @@ public class PlatformEventChannelTests {
     public async Task CreateChannel_RejectsMissingLabel() {
         var harness = new Harness();
 
-        await Assert.ThrowsAsync<ValidationException>(() => harness.Service.CreateChannelAsync(
-            new CreateChannelDTO { FullName = "SalesEvents__chn", Label = "  ", ChannelType = "data" }, Ct));
-
-        Assert.False(harness.CalledSalesforce);
-    }
-
-    [Theory]
-    [InlineData("cdc")]
-    [InlineData("")]
-    [InlineData("Change Data Capture")]
-    public async Task CreateChannel_RejectsUnknownChannelType(string channelType) {
-        var harness = new Harness();
-
-        await Assert.ThrowsAsync<ValidationException>(() => harness.Service.CreateChannelAsync(
-            new CreateChannelDTO { FullName = "SalesEvents__chn", Label = "Test", ChannelType = channelType }, Ct));
-
-        Assert.False(harness.CalledSalesforce);
-    }
-
-    [Fact]
-    public async Task CreateChannel_RejectsUnknownEventType() {
-        var harness = new Harness();
-
-        await Assert.ThrowsAsync<ValidationException>(() => harness.Service.CreateChannelAsync(
-            new CreateChannelDTO {
-                FullName = "SalesEvents__chn", Label = "Test", ChannelType = "data", EventType = "realtime"
-            }, Ct));
+        await Assert.ThrowsAsync<ValidationException>(() => harness.Service.CreateDataChannelAsync(
+            new NewChannelDTO { FullName = "SalesEvents__chn", Label = "  " }, Ct));
 
         Assert.False(harness.CalledSalesforce);
     }
@@ -153,48 +128,48 @@ public class PlatformEventChannelTests {
     #region Event product mismatch
 
     [Fact]
-    public async Task AddChannelMember_RejectsPlatformEventOnDataChannel() {
+    public async Task AddChannelMembers_RejectsPlatformEventOnDataChannel() {
         var harness = new Harness();
         harness.WithChannel(ChannelFixture("data"));
 
-        var ex = await Assert.ThrowsAsync<ValidationException>(() => harness.Service.AddChannelMemberAsync(
-            1, new CreateChannelMemberDTO { SelectedEntity = "Order_Event__e" }, Ct));
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => harness.Service.AddChannelMembersAsync(
+            1, Batch("Order_Event__e"), Ct));
 
         Assert.Contains("not a Change Data Capture entity", ex.Message);
         Assert.False(harness.CalledSalesforce);
     }
 
     [Fact]
-    public async Task AddChannelMember_RejectsChangeEventOnEventChannel() {
+    public async Task AddChannelMembers_RejectsChangeEventOnEventChannel() {
         var harness = new Harness();
         harness.WithChannel(ChannelFixture("event"));
 
-        var ex = await Assert.ThrowsAsync<ValidationException>(() => harness.Service.AddChannelMemberAsync(
-            1, new CreateChannelMemberDTO { SelectedEntity = "AccountChangeEvent" }, Ct));
+        var ex = await Assert.ThrowsAsync<ValidationException>(() => harness.Service.AddChannelMembersAsync(
+            1, Batch("AccountChangeEvent"), Ct));
 
         Assert.Contains("is a Change Data Capture entity", ex.Message);
         Assert.False(harness.CalledSalesforce);
     }
 
     [Fact]
-    public async Task AddChannelMember_RejectsMissingEntity() {
+    public async Task AddChannelMembers_RejectsMissingEntity() {
         var harness = new Harness();
         harness.WithChannel(ChannelFixture("data"));
 
-        await Assert.ThrowsAsync<ValidationException>(() => harness.Service.AddChannelMemberAsync(
-            1, new CreateChannelMemberDTO { SelectedEntity = "" }, Ct));
+        await Assert.ThrowsAsync<ValidationException>(() => harness.Service.AddChannelMembersAsync(
+            1, Batch(""), Ct));
 
         Assert.False(harness.CalledSalesforce);
     }
 
     [Fact]
-    public async Task AddChannelMember_AcceptsChangeEventOnDataChannel() {
+    public async Task AddChannelMembers_AcceptsChangeEventOnDataChannel() {
         var harness = new Harness();
         harness.WithChannel(ChannelFixture("data"));
 
         // A valid pairing passes validation, so the failure comes from the blocked HTTP call instead.
-        await Assert.ThrowsAnyAsync<Exception>(() => harness.Service.AddChannelMemberAsync(
-            1, new CreateChannelMemberDTO { SelectedEntity = "AccountChangeEvent" }, Ct));
+        await Assert.ThrowsAnyAsync<Exception>(() => harness.Service.AddChannelMembersAsync(
+            1, Batch("AccountChangeEvent"), Ct));
 
         Assert.True(harness.CalledSalesforce);
     }
@@ -202,13 +177,6 @@ public class PlatformEventChannelTests {
     #endregion
 
     #region Unknown IDs
-
-    [Fact]
-    public async Task GetChannelMembers_ThrowsForUnknownChannel() {
-        var harness = new Harness();
-
-        await Assert.ThrowsAsync<KeyNotFoundException>(() => harness.Service.GetChannelMembersAsync(99, Ct));
-    }
 
     [Fact]
     public async Task RemoveChannelMember_ThrowsForUnknownMember() {
@@ -241,6 +209,10 @@ public class PlatformEventChannelTests {
     /// Builds a PlatformEventService whose Salesforce calls are blocked, so tests can prove that
     /// validation rejected a request before any callout was attempted.
     /// </summary>
+    private static AddChannelMembersDTO Batch(string entity) => new() {
+        Members = [new CreateChannelMemberDTO { SelectedEntity = entity }]
+    };
+
     private sealed class Harness {
         public IPlatformEventChannelRepository Repo { get; }
         public PlatformEventService Service { get; }
@@ -250,6 +222,7 @@ public class PlatformEventChannelTests {
 
         public Harness() {
             Repo = Substitute.For<IPlatformEventChannelRepository>();
+            Repo.GetChannelsAsync(Arg.Any<CancellationToken>()).Returns(new List<PlatformEventChannelEntity>());
 
             var config = Options.Create(new SalesforceConfig { ApiVersion = "61.0" });
 

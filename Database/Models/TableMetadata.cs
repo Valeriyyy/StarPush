@@ -1,7 +1,7 @@
 namespace Database.Models;
 
 /// <summary>
-/// Represents metadata for a database table including columns and constraints.
+/// Represents metadata for a database table and its columns.
 /// </summary>
 public class TableMetadata {
     /// <summary>
@@ -19,9 +19,4 @@ public class TableMetadata {
     /// The collection of columns in the table.
     /// </summary>
     public required List<ColumnMetadata> Columns { get; set; } = [];
-
-    /// <summary>
-    /// All constraints defined on this table.
-    /// </summary>
-    public required List<ConstraintMetadata> Constraints { get; set; } = [];
 }

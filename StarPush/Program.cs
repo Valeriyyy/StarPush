@@ -23,6 +23,7 @@ using Salesforce;
 using Salesforce.Auth;
 using Salesforce.Clients;
 using Salesforce.Writeback;
+using Serilog;
 using StarPush;
 using StarPush.Health;
 using StarPush.Runtime;
@@ -30,7 +31,6 @@ using StarPush.Schemas;
 using StarPush.Strategies;
 using StarPush.Telemetry;
 using StarPush.Writeback;
-using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
@@ -157,7 +157,6 @@ builder.Services.AddTransient<EventResolver>();
 builder.Services.AddSingleton<IConfigurationChangeSignal, ConfigurationChangeSignal>();
 builder.Services.AddScoped<IEntitySchemaProvider, PubSubEntitySchemaProvider>();
 builder.Services.AddScoped<IBindingService, BindingService>();
-builder.Services.AddScoped<ISchemaService, SchemaService>();
 builder.Services.AddScoped<IPlatformEventService, PlatformEventService>();
      
 builder.Services.AddSingleton<ISalesforceTokenProvider, SalesforceTokenProvider>();

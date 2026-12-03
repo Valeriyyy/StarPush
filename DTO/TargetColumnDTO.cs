@@ -4,7 +4,6 @@ namespace DTO;
 public record TargetColumnDTO {
     public string ColumnName { get; set; } = "";
     public string DataType { get; set; } = "";
-    public bool IsNullable { get; set; }
     public int? MaxLength { get; set; }
 
     /// <summary>True when a PRIMARY KEY or UNIQUE constraint covers this column.</summary>

@@ -31,7 +31,7 @@ public sealed record TargetConnectionDetailsView(
         TargetDatabaseErrorView.From(connection.LastError),
         connection.Replication is { } replication
             ? new ReplicationCredentialView(replication.Username, replication.State, replication.LastProvedAt,
-                replication.LastError, replication.LastErrorAt)
+                replication.LastError)
             : null,
         connection.WritebackArmed);
 }

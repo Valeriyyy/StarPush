@@ -6,7 +6,6 @@ public sealed record PrimaryChannelStage : StageState {
     public override PipelineStage Stage => PipelineStage.PrimaryChannel;
     public string? ChannelFullName { get; init; }
     public int MemberCount { get; init; }
-    public DateTime? CheckpointSavedAt { get; init; }
     public TimeSpan? CheckpointAge { get; init; }
 
     /// <summary>How long until Salesforce discards the events after the Checkpoint; zero once it has.</summary>

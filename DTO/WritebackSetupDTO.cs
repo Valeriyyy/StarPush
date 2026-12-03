@@ -32,7 +32,4 @@ public record WritebackSetupDTO {
     public List<WritebackIssueDTO> Issues { get; set; } = [];
 
     public List<string> Warnings { get; set; } = [];
-
-    /// <summary>Open Writeback Failures for this Binding.</summary>
-    public int FailureCount { get; set; }
 }

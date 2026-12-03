@@ -1,9 +1,9 @@
-using System.Xml.Linq;
 using Dapper;
 using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using System.Xml.Linq;
 
 namespace Database.DataProtection;
 

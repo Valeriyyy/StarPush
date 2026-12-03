@@ -5,8 +5,6 @@ public record CompatibilityResultDTO {
     public string SalesforceFieldName { get; set; } = "";
     public string TargetColumnName { get; set; } = "";
     public string FieldType { get; set; } = "";
-    public string TargetDataType { get; set; } = "";
-
     /// <summary>"Compatible", "Warning" or "Error". Only Error blocks activation.</summary>
     public string Level { get; set; } = "";
 

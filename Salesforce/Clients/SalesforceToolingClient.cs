@@ -49,15 +49,6 @@ public sealed class SalesforceToolingClient : BaseSalesforceClient {
     }
 
     /// <summary>
-    /// Returns the total number of platform event channels in the org.
-    /// </summary>
-    public async Task<int> GetChannelCountAsync(CancellationToken cancellationToken = default) {
-        var result = await ToolingQueryAsync<PlatformEventChannel>(
-            $"SELECT COUNT() FROM {ChannelSObject}", cancellationToken).ConfigureAwait(false);
-        return result.TotalSize;
-    }
-
-    /// <summary>
     /// Retrieves a single channel, including its Metadata, by Salesforce ID.
     /// </summary>
     public Task<PlatformEventChannel?> GetChannelAsync(string channelId,
@@ -140,21 +131,6 @@ public sealed class SalesforceToolingClient : BaseSalesforceClient {
     public Task<PlatformEventChannelMember?> GetChannelMemberAsync(string memberId,
         CancellationToken cancellationToken = default) =>
         ToolingGetAsync<PlatformEventChannelMember>($"sobjects/{ChannelMemberSObject}/{memberId}", cancellationToken);
-
-    /// <summary>
-    /// Adds an event/entity to a channel and returns the new member's Salesforce ID.
-    /// </summary>
-    public Task<ToolingSaveResponse> CreateChannelMemberAsync(string fullName,
-        PlatformEventChannelMemberMetadata metadata, CancellationToken cancellationToken = default) {
-        var payload = new {
-            FullName = fullName,
-            Metadata = metadata
-        };
-
-        _logger.LogInformation("Creating channel member {FullName} for entity {SelectedEntity}",
-            fullName, metadata.SelectedEntity);
-        return ToolingPostAsync($"sobjects/{ChannelMemberSObject}", payload, cancellationToken);
-    }
 
     /// <summary>
     /// Adds several events/entities to channels in one all-or-nothing <c>composite</c> request, returning one

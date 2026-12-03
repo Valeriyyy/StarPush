@@ -71,6 +71,5 @@ public interface IRepository {
     /// database, only the database the Target Connection names.
     /// </summary>
     Task<List<string?>> GetSchemaNames(CancellationToken cancellationToken = default);
-    Task<List<ConstraintMetadata>> GetForeignKeys(string tableName, string? schemaName = null);
     #endregion
 }

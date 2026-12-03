@@ -13,7 +13,7 @@ namespace Application.Mappers;
 /// </remarks>
 public static class BindingMapper {
     public static BindingDTO ToDto(this CDCSchema binding, IReadOnlyCollection<MappedField> mappings,
-        IEnumerable<int> channelMemberIds, int? fieldCount) => new() {
+        int? fieldCount) => new() {
         Id = binding.Id,
         EntityName = binding.EntityName,
         TargetTable = binding.DbSchemaFullName,
@@ -24,16 +24,12 @@ public static class BindingMapper {
         FieldCount = fieldCount,
         SoftDeleteEnabled = binding.SoftDeleteEnabled,
         SoftDeleteColumnName = binding.SoftDeleteColumnName,
-        AvroSchemaId = binding.SchemaId,
-        SyncDirection = binding.SyncDirection.ToString(),
-        ChannelMemberIds = channelMemberIds.ToList()
+        SyncDirection = binding.SyncDirection.ToString()
     };
 
     public static BindableFieldDTO ToDto(this EntityField field, string? mappedColumn, string? suggestedColumn) => new() {
         Name = field.Name,
         FieldType = field.FieldType.ToString(),
-        AvroType = field.AvroType,
-        IsNullable = field.IsNullable,
         ParentName = field.ParentName,
         MappedColumnName = mappedColumn,
         SuggestedColumnName = suggestedColumn
@@ -43,7 +39,6 @@ public static class BindingMapper {
         SalesforceFieldName = compatibility.SalesforceFieldName,
         TargetColumnName = compatibility.TargetColumnName,
         FieldType = compatibility.FieldType.ToString(),
-        TargetDataType = compatibility.TargetDataType,
         Level = compatibility.Level.ToString(),
         Message = compatibility.Message
     };

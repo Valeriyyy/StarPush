@@ -411,11 +411,11 @@ public class BindingsPagesTests {
     };
 
     private static BindableFieldDTO Field(string name, string? suggested = null) => new() {
-        Name = name, FieldType = "String", AvroType = "string", SuggestedColumnName = suggested
+        Name = name, FieldType = "String", SuggestedColumnName = suggested
     };
 
     private static TargetColumnDTO Column(string name, bool unique = false) => new() {
-        ColumnName = name, DataType = "text", IsNullable = !unique, IsUnique = unique
+        ColumnName = name, DataType = "text", IsUnique = unique
     };
 
     /// <summary>A Binding for the Primary Channel's one Entity, linked through another Channel's member.</summary>

@@ -25,21 +25,6 @@ public class PlatformEventManagementController : Controller {
         _platformEventService = platformEventService;
     }
 
-    [HttpGet("channels")]
-    public Task<ActionResult<List<PlatformEventChannelEntity>>> GetChannels(CancellationToken cancellationToken) =>
-        Execute(() => _platformEventService.GetChannelsAsync(cancellationToken));
-
-    [HttpGet("channels/{id:int}")]
-    public Task<ActionResult<PlatformEventChannelEntity>> GetChannel(int id, CancellationToken cancellationToken) =>
-        Execute<PlatformEventChannelEntity>(async () =>
-            await _platformEventService.GetChannelAsync(id, cancellationToken)
-            ?? throw new KeyNotFoundException($"No platform event channel with ID {id}."));
-
-    [HttpPost("channels")]
-    public Task<ActionResult<PlatformEventChannelEntity>> CreateChannel([FromBody] CreateChannelDTO request,
-        CancellationToken cancellationToken) =>
-        Execute(() => _platformEventService.CreateChannelAsync(request, cancellationToken));
-
     /// <summary>
     /// Creates a Change Data Capture Channel from the Channels page — or adopts one Salesforce already has — with
     /// its Starting Point, optionally making it the Primary Channel. The Channel's page says which happened.
@@ -69,16 +54,6 @@ public class PlatformEventManagementController : Controller {
                 ? $"Deleted {channel.FullName}. There is no Primary Channel now, so nothing is streaming."
                 : $"Deleted {channel?.FullName}.").Put(TempData);
         });
-
-    [HttpGet("channels/{id:int}/members")]
-    public Task<ActionResult<List<PlatformEventChannelMemberEntity>>> GetChannelMembers(int id,
-        CancellationToken cancellationToken) =>
-        Execute(() => _platformEventService.GetChannelMembersAsync(id, cancellationToken));
-
-    [HttpPost("channels/{id:int}/members")]
-    public Task<ActionResult<PlatformEventChannelMemberEntity>> AddChannelMember(int id,
-        [FromBody] CreateChannelMemberDTO request, CancellationToken cancellationToken) =>
-        Execute(() => _platformEventService.AddChannelMemberAsync(id, request, cancellationToken));
 
     /// <summary>
     /// Adds several Entities to a channel, all or none. Answers 200 either way: <c>added</c> says which, and each

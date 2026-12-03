@@ -1,16 +1,14 @@
 namespace StarPush.Models;
 
 /// <summary>
-/// Represents a changed field with its name and value for SQL transformation
+/// A mapped Target Column and the converted value to write to it.
 /// </summary>
 public record ChangedField {
     public string FieldName { get; set; }
     public object? Value { get; set; }
-    public string AvroTypeName { get; set; }
 
-    public ChangedField(string fieldName, object? value, string avroTypeName) {
+    public ChangedField(string fieldName, object? value) {
         FieldName = fieldName;
         Value = value;
-        AvroTypeName = avroTypeName;
     }
 }

@@ -18,7 +18,6 @@ public interface IPlatformEventService {
     /// <summary>Returns a channel with its members, or null when no such channel is mirrored.</summary>
     Task<PlatformEventChannelEntity?> GetChannelAsync(int id, CancellationToken cancellationToken = default);
 
-    Task<PlatformEventChannelEntity> CreateChannelAsync(CreateChannelDTO request, CancellationToken cancellationToken = default);
     /// <summary>
     /// Creates (or adopts) a Change Data Capture Channel with its Starting Point, optionally making it the Primary
     /// Channel, and says which happened.
@@ -28,8 +27,6 @@ public interface IPlatformEventService {
     Task<PlatformEventChannelEntity> UpdateChannelAsync(int id, UpdateChannelDTO request, CancellationToken cancellationToken = default);
     Task DeleteChannelAsync(int id, CancellationToken cancellationToken = default);
 
-    Task<List<PlatformEventChannelMemberEntity>> GetChannelMembersAsync(int channelId, CancellationToken cancellationToken = default);
-    Task<PlatformEventChannelMemberEntity> AddChannelMemberAsync(int channelId, CreateChannelMemberDTO request, CancellationToken cancellationToken = default);
     /// <summary>
     /// Adds several Entities to a channel, all or none. A rejection is reported per Entity in the result rather
     /// than thrown; requests invalid before reaching Salesforce still throw a validation error.

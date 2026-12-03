@@ -68,10 +68,6 @@ public class CDCSchema {
     [NotMapped]
     public string? SchemaId => AvroSchema?.SchemaId;
 
-    /// <summary>The Avro record name, e.g. "AccountChangeEvent". Read from the linked Avro Schema.</summary>
-    [NotMapped]
-    public string? SchemaName => AvroSchema?.RecordName;
-
     /// <summary>True when the worker should apply this Binding's events.</summary>
     [NotMapped]
     public bool IsActive => BindingState is BindingState.Active;

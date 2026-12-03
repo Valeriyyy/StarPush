@@ -12,7 +12,6 @@ public sealed record FieldCompatibility {
     public required string SalesforceFieldName { get; init; }
     public required string TargetColumnName { get; init; }
     public required SalesforceFieldType FieldType { get; init; }
-    public required string TargetDataType { get; init; }
     public required CompatibilityLevel Level { get; init; }
     public required string Message { get; init; }
 

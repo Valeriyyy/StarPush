@@ -1,9 +1,9 @@
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using Database.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using StarPush.Tests.Worker;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 
 namespace StarPush.Tests;
 
