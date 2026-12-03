@@ -2,9 +2,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using Salesforce.Auth;
-using System.Net;
+using StarPush.Tests.Support;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace StarPush.Tests;
 
@@ -172,76 +171,5 @@ public class SalesforceTokenProviderTests {
         await provider.GetAuthToken(SalesforceIdentity.RunAsUser, Ct);
 
         Assert.Equal(2, _endpoint.RequestCount);
-    }
-
-    /// <summary>
-    /// A token endpoint that records what it was sent and answers however the test asks it to.
-    /// </summary>
-    private sealed class FakeTokenEndpoint {
-        private readonly Handler _handler = new();
-
-        public IHttpClientFactory Factory { get; }
-
-        public FakeTokenEndpoint() {
-            var factory = Substitute.For<IHttpClientFactory>();
-            factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(_handler, disposeHandler: false));
-            Factory = factory;
-        }
-
-        public int RequestCount => _handler.RequestCount;
-        public Dictionary<string, string> LastForm => _handler.LastForm;
-        public List<string> SubjectsSeen => _handler.SubjectsSeen;
-
-        public void RespondWithToken(int? expiresInSeconds = null) =>
-            _handler.Respond(HttpStatusCode.OK, BuildTokenBody(expiresInSeconds));
-
-        public void RespondWithError(string body) => _handler.Respond(HttpStatusCode.BadRequest, body);
-
-        private static string BuildTokenBody(int? expiresInSeconds) {
-            var expiresIn = expiresInSeconds is null ? "" : $",\"expires_in\":{expiresInSeconds}";
-            return "{\"access_token\":\"00Dxx!token\"," +
-                   "\"instance_url\":\"https://example.my.salesforce.com\"," +
-                   "\"id\":\"https://login.salesforce.com/id/00D000000000001AAA/005000000000001AAA\"," +
-                   "\"token_type\":\"Bearer\"" + expiresIn + "}";
-        }
-
-        private sealed class Handler : HttpMessageHandler {
-            private HttpStatusCode _status = HttpStatusCode.OK;
-            private string _body = "{}";
-
-            public int RequestCount { get; private set; }
-            public Dictionary<string, string> LastForm { get; private set; } = [];
-            public List<string> SubjectsSeen { get; } = [];
-
-            public void Respond(HttpStatusCode status, string body) {
-                _status = status;
-                _body = body;
-            }
-
-            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
-                CancellationToken cancellationToken) {
-                RequestCount++;
-
-                var form = await request.Content!.ReadAsStringAsync(cancellationToken);
-                LastForm = form.Split('&')
-                    .Select(pair => pair.Split('=', 2))
-                    .ToDictionary(parts => WebUtility.UrlDecode(parts[0]), parts => WebUtility.UrlDecode(parts[1]));
-
-                if (LastForm.TryGetValue("assertion", out var assertion)) {
-                    SubjectsSeen.Add(SubjectOf(assertion));
-                }
-
-                return new HttpResponseMessage(_status) {
-                    Content = new StringContent(_body, Encoding.UTF8, "application/json")
-                };
-            }
-
-            private static string SubjectOf(string assertion) {
-                var payload = assertion.Split('.')[1].Replace('-', '+').Replace('_', '/');
-                var json = Encoding.UTF8.GetString(
-                    Convert.FromBase64String(payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=')));
-                return Newtonsoft.Json.Linq.JObject.Parse(json).Value<string>("sub")!;
-            }
-        }
     }
 }

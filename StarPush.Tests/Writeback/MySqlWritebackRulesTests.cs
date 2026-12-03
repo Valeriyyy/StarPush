@@ -54,7 +54,7 @@ public class MySqlWritebackRulesTests {
         Assert.Contains("binlog_expire_logs_seconds", lag.Warning.Fix);
     }
 
-    private static readonly MySqlWriteback.MySqlServerSettings Ready = new() {
+    private static readonly MySqlServerSettings Ready = new() {
         LogBin = "1", GtidMode = "ON", EnforceGtidConsistency = "ON",
         BinlogFormat = "ROW", BinlogRowImage = "FULL", BinlogRowMetadata = "FULL"
     };

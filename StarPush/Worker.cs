@@ -13,6 +13,7 @@ using Google.Protobuf;
 using Grpc.Core;
 using GrpcClient;
 using StarPush.Extensions;
+using StarPush.Models;
 using StarPush.Strategies;
 
 namespace StarPush;
@@ -464,10 +465,6 @@ public class Worker : BackgroundService {
             // The stream ended first; nothing to do.
         }
     }
-
-    /// <summary>One event, decoded and routed, ready for its strategy.</summary>
-    private sealed record DecodedEvent(ConsumerEvent Source, CDCSchema Binding, GenericRecord Record, Schema Schema,
-        ChangeType ChangeType, IReadOnlyList<string> RecordIds);
 
     /// <summary>
     /// Applies one response's events: every event touching a record after every earlier event touching it,

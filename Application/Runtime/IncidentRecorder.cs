@@ -29,16 +29,7 @@ public sealed class IncidentRecorder : IIncidentRecorder {
     private readonly TimeProvider _time;
     private readonly ILogger<IncidentRecorder> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Dictionary<RunDirection, Track> _tracks = new();
-
-    private sealed class Track {
-        public RunState? Last;
-
-        /// <summary>Whether this direction has been Running since the application started.</summary>
-        public bool HasRun;
-        public (int Id, IncidentKind Kind)? Open;
-        public (int Id, DateTimeOffset EndedAt)? Recovered;
-    }
+    private readonly Dictionary<RunDirection, IncidentTrack> _tracks = new();
 
     public IncidentRecorder(IIncidentRepository incidents, TimeProvider time, ILogger<IncidentRecorder> logger) {
         _incidents = incidents;
@@ -50,7 +41,7 @@ public sealed class IncidentRecorder : IIncidentRecorder {
         CancellationToken cancellationToken = default) =>
         Guarded(async () => {
             if (!_tracks.TryGetValue(direction, out var track)) {
-                _tracks[direction] = track = new Track();
+                _tracks[direction] = track = new IncidentTrack();
             }
 
             var previous = track.Last;
@@ -83,7 +74,7 @@ public sealed class IncidentRecorder : IIncidentRecorder {
             }
         }, "a Run State change");
 
-    private async Task Retrying(RunDirection direction, Track track, string message, DateTimeOffset now,
+    private async Task Retrying(RunDirection direction, IncidentTrack track, string message, DateTimeOffset now,
         CancellationToken cancellationToken) {
         if (track.Open is { Kind: IncidentKind.Retrying } open) {
             await _incidents.ContinueAsync(open.Id, message, cancellationToken).ConfigureAwait(false);
@@ -104,7 +95,7 @@ public sealed class IncidentRecorder : IIncidentRecorder {
         track.Recovered = null;
     }
 
-    private async Task Close(Track track, DateTimeOffset now, CancellationToken cancellationToken) {
+    private async Task Close(IncidentTrack track, DateTimeOffset now, CancellationToken cancellationToken) {
         if (track.Open is not { } open) {
             return;
         }

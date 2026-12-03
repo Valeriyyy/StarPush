@@ -9,10 +9,10 @@ namespace StarPush.Tests.Writeback;
 /// armed and disarmed.
 /// </summary>
 internal sealed class FakeWritebackCapability : IWritebackCapability {
-    private readonly Channel<ChangeTransaction> _pending = Channel.CreateUnbounded<ChangeTransaction>();
-    private readonly List<ChangeTransaction> _unconfirmed = [];
-    private readonly object _lock = new();
-    private readonly List<(WritebackPosition Position, TaskCompletionSource Done)> _confirmWaiters = [];
+    internal readonly Channel<ChangeTransaction> Pending = Channel.CreateUnbounded<ChangeTransaction>();
+    internal readonly List<ChangeTransaction> Unconfirmed = [];
+    internal readonly object Gate = new();
+    internal readonly List<(WritebackPosition Position, TaskCompletionSource Done)> ConfirmWaiters = [];
 
     public List<WritebackPosition> Confirmed { get; } = [];
     public List<IReadOnlyList<WritebackTable>> Armed { get; } = [];
@@ -23,18 +23,18 @@ internal sealed class FakeWritebackCapability : IWritebackCapability {
 
     private string? _loseThePosition;
 
-    public void Enqueue(ChangeTransaction transaction) => _pending.Writer.TryWrite(transaction);
+    public void Enqueue(ChangeTransaction transaction) => Pending.Writer.TryWrite(transaction);
 
     /// <summary>The next stream opened finds its position gone, as after a purged binlog or invalidated slot.</summary>
     public void LoseThePositionOnNextOpen(string message) => _loseThePosition = message;
 
     public Task WaitForConfirm(WritebackPosition position) {
-        lock (_lock) {
+        lock (Gate) {
             if (Confirmed.Contains(position)) {
                 return Task.CompletedTask;
             }
             var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _confirmWaiters.Add((position, done));
+            ConfirmWaiters.Add((position, done));
             return done.Task;
         }
     }
@@ -47,7 +47,7 @@ internal sealed class FakeWritebackCapability : IWritebackCapability {
         Task.FromResult<IReadOnlyList<WritebackPrerequisite>>(Prerequisites);
 
     public Task PrepareTagAsync(WritebackEndpoints endpoints, CancellationToken cancellationToken = default) {
-        lock (_lock) {
+        lock (Gate) {
             Log.Add("tag");
         }
         return Task.CompletedTask;
@@ -55,7 +55,7 @@ internal sealed class FakeWritebackCapability : IWritebackCapability {
 
     public Task ArmAsync(WritebackEndpoints endpoints, IReadOnlyList<WritebackTable> tables,
         CancellationToken cancellationToken = default) {
-        lock (_lock) {
+        lock (Gate) {
             Armed.Add(tables);
             Log.Add("arm");
         }
@@ -63,7 +63,7 @@ internal sealed class FakeWritebackCapability : IWritebackCapability {
     }
 
     public Task DisarmAsync(WritebackEndpoints endpoints, CancellationToken cancellationToken = default) {
-        lock (_lock) {
+        lock (Gate) {
             Disarmed++;
             Log.Add("disarm");
         }
@@ -72,19 +72,19 @@ internal sealed class FakeWritebackCapability : IWritebackCapability {
 
     public Task<IWritebackChangeStream> OpenStreamAsync(WritebackEndpoints endpoints,
         CancellationToken cancellationToken = default) {
-        lock (_lock) {
+        lock (Gate) {
             if (_loseThePosition is { } lost) {
                 _loseThePosition = null;
                 throw new WritebackPositionLostException(lost);
             }
             StreamsOpened++;
             // A reopened stream resends everything not yet confirmed, as a replication slot does.
-            foreach (var unconfirmed in _unconfirmed.ToList()) {
-                _pending.Writer.TryWrite(unconfirmed);
+            foreach (var unconfirmed in Unconfirmed.ToList()) {
+                Pending.Writer.TryWrite(unconfirmed);
             }
-            _unconfirmed.Clear();
+            Unconfirmed.Clear();
         }
-        return Task.FromResult<IWritebackChangeStream>(new Stream(this));
+        return Task.FromResult<IWritebackChangeStream>(new FakeWritebackStream(this));
     }
 
     public IRepository CreateTaggedRepository(string connectionString) => throw new NotSupportedException();
@@ -94,35 +94,4 @@ internal sealed class FakeWritebackCapability : IWritebackCapability {
 
     public Task<string?> ProveReplicationCredentialAsync(string replicationConnectionString,
         CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
-
-    private sealed class Stream(FakeWritebackCapability owner) : IWritebackChangeStream {
-        public async IAsyncEnumerable<ChangeTransaction> ReadAsync(
-            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default) {
-            while (await owner._pending.Reader.WaitToReadAsync(cancellationToken)) {
-                while (owner._pending.Reader.TryRead(out var transaction)) {
-                    lock (owner._lock) {
-                        owner._unconfirmed.Add(transaction);
-                    }
-                    yield return transaction;
-                }
-            }
-        }
-
-        public Task ConfirmAsync(WritebackPosition position, CancellationToken cancellationToken = default) {
-            lock (owner._lock) {
-                owner.Confirmed.Add(position);
-                owner._unconfirmed.RemoveAll(t => Order(t.Position) <= Order(position));
-                foreach (var waiter in owner._confirmWaiters.Where(w => Order(w.Position) <= Order(position)).ToList()) {
-                    waiter.Done.TrySetResult();
-                    owner._confirmWaiters.Remove(waiter);
-                }
-            }
-            return Task.CompletedTask;
-        }
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-        /// <summary>The harness numbers its positions, so they can be compared here.</summary>
-        private static long Order(WritebackPosition position) => long.Parse(position.Value);
-    }
 }

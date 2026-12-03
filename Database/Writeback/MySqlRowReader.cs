@@ -19,10 +19,7 @@ namespace Database.Writeback;
 internal sealed class MySqlRowReader {
     private const int BinaryCollation = 63;
 
-    private readonly Column[] _columns;
-
-    private sealed record Column(string Name, ColumnType Type, bool Unsigned, int? Collation,
-        IReadOnlyList<string>? Members, bool IsSet);
+    private readonly MySqlBinlogColumn[] _columns;
 
     public MySqlRowReader(TableMapEvent map) {
         var metadata = map.TableMetadata;
@@ -31,7 +28,7 @@ internal sealed class MySqlRowReader {
                 $"The binary log does not name the columns of {map.DatabaseName}.{map.TableName}. Writeback needs binlog_row_metadata = FULL.");
         }
 
-        _columns = new Column[names.Count];
+        _columns = new MySqlBinlogColumn[names.Count];
         int numeric = 0, character = 0, enums = 0, sets = 0;
         for (var i = 0; i < names.Count; i++) {
             int type = map.ColumnTypes[i], meta = map.ColumnMetadata[i];
@@ -65,7 +62,7 @@ internal sealed class MySqlRowReader {
                 sets++;
             }
 
-            _columns[i] = new Column(names[i], columnType, unsigned, collation, members, columnType is ColumnType.Set);
+            _columns[i] = new MySqlBinlogColumn(names[i], columnType, unsigned, collation, members, columnType is ColumnType.Set);
         }
     }
 
@@ -77,7 +74,7 @@ internal sealed class MySqlRowReader {
         return values;
     }
 
-    private static object? Normalize(Column column, object? value) => value switch {
+    private static object? Normalize(MySqlBinlogColumn column, object? value) => value switch {
         null => null,
         byte b when !column.Unsigned => (sbyte)b,
         short s when column.Unsigned => (ushort)s,

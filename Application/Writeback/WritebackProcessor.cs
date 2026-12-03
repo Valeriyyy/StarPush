@@ -107,21 +107,6 @@ public sealed class WritebackProcessor {
 
     #region Preparing writes
 
-    private enum Operation {
-        UpdateById,
-        Upsert
-    }
-
-    private sealed class PendingWrite {
-        public required WritebackBindingPlan Binding { get; init; }
-        public required Operation Operation { get; init; }
-        public required string RowKey { get; init; }
-        public string? SalesforceId { get; init; }
-        public object? KeyValue { get; init; }
-        public string? KeyText { get; init; }
-        public required Dictionary<string, object?> Fields { get; init; }
-    }
-
     /// <summary>
     /// Decides what one change becomes in Salesforce, or null when it becomes nothing (no Writeback field
     /// changed) or could not be prepared (recorded as a Writeback Failure).
@@ -145,7 +130,7 @@ public sealed class WritebackProcessor {
 
                 if (salesforceId is not null) {
                     return new PendingWrite {
-                        Binding = binding, Operation = Operation.UpdateById, RowKey = rowKey,
+                        Binding = binding, Operation = PendingWriteOperation.UpdateById, RowKey = rowKey,
                         SalesforceId = salesforceId, KeyValue = keyValue, KeyText = keyText,
                         Fields = WithWritebackKey(binding, keyValue, Convert(changed, values, includeNulls: true))
                     };
@@ -156,7 +141,7 @@ public sealed class WritebackProcessor {
                 // fields, and Salesforce refuses some fields on some records even as null (Person Account fields
                 // such as FirstName on a business Account).
                 return new PendingWrite {
-                    Binding = binding, Operation = Operation.UpdateById, RowKey = rowKey,
+                    Binding = binding, Operation = PendingWriteOperation.UpdateById, RowKey = rowKey,
                     SalesforceId = salesforceId, KeyValue = keyValue, KeyText = keyText,
                     Fields = WithWritebackKey(binding, keyValue, Convert(binding.Fields, values, includeNulls: false))
                 };
@@ -178,7 +163,7 @@ public sealed class WritebackProcessor {
             }
 
             return new PendingWrite {
-                Binding = binding, Operation = Operation.Upsert, RowKey = rowKey,
+                Binding = binding, Operation = PendingWriteOperation.Upsert, RowKey = rowKey,
                 KeyValue = keyValue, KeyText = keyText,
                 Fields = WithWritebackKey(binding, keyValue, fields)
             };
@@ -277,7 +262,7 @@ public sealed class WritebackProcessor {
 
             IReadOnlyList<RecordSaveResult> results;
             try {
-                results = first.Operation is Operation.UpdateById
+                results = first.Operation is PendingWriteOperation.UpdateById
                     ? await _salesforce.UpdateAsync(first.Binding.SourceObject, records, cancellationToken).ConfigureAwait(false)
                     : await _salesforce.UpsertAsync(first.Binding.SourceObject, first.Binding.WritebackKey.SalesforceField,
                         records, cancellationToken).ConfigureAwait(false);
@@ -325,7 +310,7 @@ public sealed class WritebackProcessor {
     }
 
     private static Dictionary<string, object?> RecordFor(PendingWrite write) {
-        if (write.Operation is not Operation.UpdateById) {
+        if (write.Operation is not PendingWriteOperation.UpdateById) {
             return write.Fields;
         }
         var record = new Dictionary<string, object?>(StringComparer.Ordinal) { ["Id"] = write.SalesforceId };
@@ -357,7 +342,7 @@ public sealed class WritebackProcessor {
 
     private Task RecordAsync(PendingWrite write, string statusCodes, string message, CancellationToken cancellationToken) =>
         RecordAsync(write.Binding, write.RowKey, write.KeyText, write.SalesforceId,
-            write.Operation is Operation.UpdateById ? WritebackOperation.Update : WritebackOperation.Create,
+            write.Operation is PendingWriteOperation.UpdateById ? WritebackOperation.Update : WritebackOperation.Create,
             statusCodes, message, write.Fields, cancellationToken);
 
     private async Task RecordAsync(WritebackBindingPlan binding, string rowKey, string? keyText, string? salesforceId,

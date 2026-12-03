@@ -5,8 +5,8 @@ using NSubstitute;
 using Salesforce;
 using Salesforce.Auth;
 using Salesforce.Clients;
+using StarPush.Tests.Support;
 using System.Net;
-using System.Text;
 
 namespace StarPush.Tests;
 
@@ -24,25 +24,7 @@ public class SalesforceRecordWriterTests {
 
     private const string OrgUrl = "https://example.my.salesforce.com";
 
-    private sealed class ScriptedHandler : HttpMessageHandler {
-        private readonly Queue<(HttpStatusCode Status, string Body)> _responses = new();
-        public List<(HttpMethod Method, string Url, string Body, HttpRequestMessage Request)> Requests { get; } = [];
-
-        public ScriptedHandler Respond(HttpStatusCode status, string body) {
-            _responses.Enqueue((status, body));
-            return this;
-        }
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
-            CancellationToken cancellationToken) {
-            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
-            Requests.Add((request.Method, request.RequestUri!.ToString(), body, request));
-            var (status, responseBody) = _responses.Dequeue();
-            return new HttpResponseMessage(status) { Content = new StringContent(responseBody, Encoding.UTF8, "application/json") };
-        }
-    }
-
-    private static SalesforceRestClient Client(ScriptedHandler handler) {
+    private static SalesforceRestClient Client(ScriptedRecordWriterHandler handler) {
         var connections = Substitute.For<IOrgConnectionSource>();
         connections.GetOrgUrlAsync(Arg.Any<CancellationToken>()).Returns(OrgUrl);
         return new SalesforceRestClient(new HttpClient(handler), connections,
@@ -54,7 +36,7 @@ public class SalesforceRecordWriterTests {
 
     [Fact]
     public async Task Upsert_PatchesTheCollectionOnTheExternalIdField_KeepingNullsAndNamingTheClient() {
-        var handler = new ScriptedHandler().Respond(HttpStatusCode.OK,
+        var handler = new ScriptedRecordWriterHandler().Respond(HttpStatusCode.OK,
             """[{"id":"001000000000001AAA","success":true,"created":true,"errors":[]}]""");
 
         var results = await Client(handler).UpsertAsync("Account", "Row_Key__c",
@@ -81,7 +63,7 @@ public class SalesforceRecordWriterTests {
 
     [Fact]
     public async Task Update_PatchesTheCollection_AndReportsEachRefusedRecordWithSalesforcesReason() {
-        var handler = new ScriptedHandler().Respond(HttpStatusCode.OK, """
+        var handler = new ScriptedRecordWriterHandler().Respond(HttpStatusCode.OK, """
             [{"id":"001000000000001AAA","success":true,"errors":[]},
              {"success":false,"errors":[{"statusCode":"FIELD_CUSTOM_VALIDATION_EXCEPTION","message":"Phone must be E.164","fields":["Phone"]}]}]
             """);
@@ -115,7 +97,7 @@ public class SalesforceRecordWriterTests {
     [InlineData(HttpStatusCode.Forbidden, """[{"errorCode":"REQUEST_LIMIT_EXCEEDED","message":"TotalRequests Limit exceeded."}]""")]
     [InlineData(HttpStatusCode.InternalServerError, "oops")]
     public async Task AnOutageOrAnApiLimit_IsTransient_SoTheCallIsRetriedNotRecordedAsAFailure(HttpStatusCode status, string body) {
-        var handler = new ScriptedHandler().Respond(status, body);
+        var handler = new ScriptedRecordWriterHandler().Respond(status, body);
 
         await Assert.ThrowsAsync<Salesforce.Writeback.SalesforceTransientException>(() =>
             Client(handler).UpdateAsync("Account", [Record(("Id", "001000000000001AAA"), ("Phone", "1"))], Ct));
@@ -123,7 +105,7 @@ public class SalesforceRecordWriterTests {
 
     [Fact]
     public async Task ARefusedSession_SaysSo_BecauseRetryingCannotHelpUntilTheOrgConnectionIsFixed() {
-        var handler = new ScriptedHandler().Respond(HttpStatusCode.Unauthorized,
+        var handler = new ScriptedRecordWriterHandler().Respond(HttpStatusCode.Unauthorized,
             """[{"errorCode":"INVALID_SESSION_ID","message":"Session expired or invalid"}]""");
 
         await Assert.ThrowsAsync<Salesforce.Writeback.SalesforceUnauthorizedException>(() =>
@@ -132,7 +114,7 @@ public class SalesforceRecordWriterTests {
 
     [Fact]
     public async Task ARefusedCall_IsNeitherTransientNorASessionProblem() {
-        var handler = new ScriptedHandler().Respond(HttpStatusCode.BadRequest,
+        var handler = new ScriptedRecordWriterHandler().Respond(HttpStatusCode.BadRequest,
             """[{"errorCode":"INVALID_FIELD","message":"No such column 'Nope__c' on sobject of type Account"}]""");
 
         var refused = await Assert.ThrowsAsync<SalesforceRequestRefusedException>(() =>
@@ -142,7 +124,7 @@ public class SalesforceRecordWriterTests {
 
     [Fact]
     public async Task Describe_ReadsTheFieldPropertiesWritebackDecidesOn() {
-        var handler = new ScriptedHandler().Respond(HttpStatusCode.OK, """
+        var handler = new ScriptedRecordWriterHandler().Respond(HttpStatusCode.OK, """
             {"name":"Contact","fields":[
               {"name":"FirstName","type":"string","updateable":true,"createable":true,"nillable":true,"length":40,"compoundFieldName":"Name"},
               {"name":"LastName","type":"string","updateable":true,"createable":true,"nillable":false,"defaultedOnCreate":false,"length":80,"compoundFieldName":"Name"},

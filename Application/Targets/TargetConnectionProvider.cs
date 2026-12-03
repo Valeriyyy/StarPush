@@ -22,20 +22,7 @@ public sealed class TargetConnectionProvider : ITargetConnectionProvider {
         _logger = logger;
     }
 
-    /// <summary>
-    /// What has been loaded, held as one reference so a reader never sees half of it.
-    /// </summary>
-    /// <remarks>
-    /// Same reasoning as <see cref="OrgConnectionProvider"/>: a "loaded" flag beside separate fields is two
-    /// writes with no ordering between them. The repository is built lazily and held here too, so the
-    /// decrypted password exists only for the duration of one <c>BuildConnectionString</c> call.
-    /// </remarks>
-    private sealed class Loaded {
-        public required TargetConnection? Connection { get; init; }
-        public IRepository? Repository { get; set; }
-    }
-
-    private Loaded? _loaded;
+    private LoadedTargetConnection? _loaded;
     private readonly SemaphoreSlim _loadLock = new(1, 1);
 
     public async Task<TargetConnection?> GetAsync(CancellationToken cancellationToken = default) =>
@@ -108,7 +95,7 @@ public sealed class TargetConnectionProvider : ITargetConnectionProvider {
         return new WritebackEndpoints(profile.BuildConnectionString(details), profile.BuildConnectionString(replication));
     }
 
-    private async Task<Loaded> LoadAsync(CancellationToken cancellationToken) {
+    private async Task<LoadedTargetConnection> LoadAsync(CancellationToken cancellationToken) {
         if (Volatile.Read(ref _loaded) is { } alreadyLoaded) {
             return alreadyLoaded;
         }
@@ -119,7 +106,7 @@ public sealed class TargetConnectionProvider : ITargetConnectionProvider {
                 return loadedWhileWaiting;
             }
 
-            var loaded = new Loaded { Connection = await _repository.GetAsync(cancellationToken).ConfigureAwait(false) };
+            var loaded = new LoadedTargetConnection { Connection = await _repository.GetAsync(cancellationToken).ConfigureAwait(false) };
             Volatile.Write(ref _loaded, loaded);
             return loaded;
         } finally {

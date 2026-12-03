@@ -1,7 +1,7 @@
 using Dapper;
 using Database.Writeback;
-using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using StarPush.Tests.Support;
 
 namespace StarPush.Tests;
 
@@ -17,55 +17,9 @@ namespace StarPush.Tests;
 /// </remarks>
 [Collection(PostgresTargetDatabase.Name)]
 public class PostgresWritebackTests {
-    private const string Variable = "STARPUSH_TEST_TARGET_DATABASE";
+    internal const string Variable = "STARPUSH_TEST_TARGET_DATABASE";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private sealed class Scratch : IAsyncDisposable {
-        public required string ConnectionString { get; init; }
-        public required WritebackTable Table { get; init; }
-        public required PostgresWriteback Writeback { get; init; }
-        public WritebackEndpoints Endpoints => new(ConnectionString, ConnectionString);
-        public string QualifiedName => $"{Schema}.{Table.Table}";
-
-        /// <summary>
-        /// A schema of their own, so the tables these tests create and drop never race other tests that list
-        /// <c>public</c> against the same database.
-        /// </summary>
-        public const string Schema = "writeback_test";
-
-        public static async Task<Scratch> CreateAsync() {
-            var connectionString = Environment.GetEnvironmentVariable(Variable);
-            Assert.SkipWhen(string.IsNullOrWhiteSpace(connectionString), $"Set {Variable} to a Postgres connection string to run this test.");
-
-            await using var connection = new NpgsqlConnection(connectionString);
-            var (version, walLevel) = await connection.QuerySingleAsync<(int, string)>(
-                "SELECT current_setting('server_version_num')::int, current_setting('wal_level')");
-            Assert.SkipWhen(version < 160000 || walLevel != "logical",
-                $"Writeback needs Postgres 16+ with wal_level = logical; {Variable} has version {version} and wal_level '{walLevel}'.");
-
-            var table = new WritebackTable(Schema, $"writeback_test_{Guid.NewGuid():N}"[..30]);
-            await connection.ExecuteAsync($"CREATE SCHEMA IF NOT EXISTS {Schema}");
-            await connection.ExecuteAsync(
-                $"CREATE TABLE {Schema}.{table.Table} (id int PRIMARY KEY, sf_id varchar(18) UNIQUE, phone varchar(40))");
-
-            return new Scratch {
-                ConnectionString = connectionString!,
-                Table = table,
-                Writeback = new PostgresWriteback(NullLoggerFactory.Instance)
-            };
-        }
-
-        public async Task ExecuteAsync(string sql) {
-            await using var connection = new NpgsqlConnection(ConnectionString);
-            await connection.ExecuteAsync(sql);
-        }
-
-        public async ValueTask DisposeAsync() {
-            await Writeback.DisarmAsync(Endpoints);
-            await ExecuteAsync($"DROP TABLE IF EXISTS {QualifiedName}");
-        }
-    }
 
     private static async Task<ChangeTransaction> NextAsync(IAsyncEnumerator<ChangeTransaction> changes) {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
@@ -78,7 +32,7 @@ public class PostgresWritebackTests {
 
     [Fact]
     public async Task OtherSessionsChangesArrive_WithTheOldRow_ButThisApplicationsTaggedWritesDoNot() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await PostgresWritebackScratch.CreateAsync();
         await scratch.Writeback.ArmAsync(scratch.Endpoints, [scratch.Table], Ct);
         var tagged = scratch.Writeback.CreateTaggedRepository(scratch.ConnectionString);
 
@@ -107,7 +61,7 @@ public class PostgresWritebackTests {
 
     [Fact]
     public async Task ConcurrentTaggedWrites_AllSucceed_EvenFromTwoRepositories_AndNoneArrive() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await PostgresWritebackScratch.CreateAsync();
         await scratch.Writeback.ArmAsync(scratch.Endpoints, [scratch.Table], Ct);
         for (var id = 1; id <= 8; id++) {
             await scratch.ExecuteAsync($"INSERT INTO {scratch.QualifiedName} (id, phone) VALUES ({id}, 'x')");
@@ -132,7 +86,7 @@ public class PostgresWritebackTests {
 
     [Fact]
     public async Task ReopeningTheStream_ResumesAfterTheLastConfirmedTransaction() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await PostgresWritebackScratch.CreateAsync();
         await scratch.Writeback.ArmAsync(scratch.Endpoints, [scratch.Table], Ct);
 
         await scratch.ExecuteAsync($"INSERT INTO {scratch.QualifiedName} (id, phone) VALUES (1, 'first')");
@@ -152,7 +106,7 @@ public class PostgresWritebackTests {
 
     [Fact]
     public async Task Disarming_DropsTheSlotAndPublication_SoTheServerStopsKeepingChanges() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await PostgresWritebackScratch.CreateAsync();
         await scratch.Writeback.ArmAsync(scratch.Endpoints, [scratch.Table], Ct);
 
         await scratch.Writeback.DisarmAsync(scratch.Endpoints, Ct);
@@ -167,7 +121,7 @@ public class PostgresWritebackTests {
 
     [Fact]
     public async Task Disarming_WhileAStreamIsStillReading_EndsThatReaderAndStillDropsTheSlot() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await PostgresWritebackScratch.CreateAsync();
         await scratch.Writeback.ArmAsync(scratch.Endpoints, [scratch.Table], Ct);
         await scratch.ExecuteAsync($"INSERT INTO {scratch.QualifiedName} (id, phone) VALUES (1, 'first')");
 
@@ -185,7 +139,7 @@ public class PostgresWritebackTests {
 
     [Fact]
     public async Task ArmingATableItAlreadyHas_ChangesNothing_AndTheTableSendsItsWholeOldRow() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await PostgresWritebackScratch.CreateAsync();
         await scratch.Writeback.ArmAsync(scratch.Endpoints, [scratch.Table], Ct);
         await scratch.Writeback.ArmAsync(scratch.Endpoints, [scratch.Table], Ct);
 

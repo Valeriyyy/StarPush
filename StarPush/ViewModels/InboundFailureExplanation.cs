@@ -24,7 +24,7 @@ public sealed partial record InboundFailureExplanation(string Problem, IReadOnly
     public static InboundFailureExplanation For(InboundFailure failure, IReadOnlyList<TargetColumnDTO>? columns,
         string? bindingTable = null, IReadOnlyList<BindableFieldDTO>? fields = null) {
         var table = failure.TargetTable ?? bindingTable ?? "the Target Table";
-        var names = new FieldNames(columns, fields);
+        var names = new InboundFailureFieldNames(columns, fields);
         var values = ReadValues(failure.ValuesSent);
         var sqlState = failure.SqlState ?? SqlStateIn(failure.Message);
         var finalStep = CorrectTheRecord(failure, table);
@@ -91,7 +91,7 @@ public sealed partial record InboundFailureExplanation(string Problem, IReadOnly
     }
 
     private static (string, List<string>) ValueTooLong(InboundFailure failure, string table,
-        IReadOnlyDictionary<string, string> values, IReadOnlyList<TargetColumnDTO>? columns, FieldNames names) {
+        IReadOnlyDictionary<string, string> values, IReadOnlyList<TargetColumnDTO>? columns, InboundFailureFieldNames names) {
         var limitInMessage = LimitIn(failure.Message);
 
         // The database does not say which column; the values that do not fit do.
@@ -132,7 +132,7 @@ public sealed partial record InboundFailureExplanation(string Problem, IReadOnly
             ]);
     }
 
-    private static (string, List<string>) MissingValue(InboundFailure failure, string table, FieldNames names) {
+    private static (string, List<string>) MissingValue(InboundFailure failure, string table, InboundFailureFieldNames names) {
         var column = failure.TargetColumn ?? ColumnIn(failure.Message);
         if (column is null) {
             return ($"A column in {table} requires a value, but this change left it empty.",
@@ -159,28 +159,6 @@ public sealed partial record InboundFailureExplanation(string Problem, IReadOnly
 
     /// <summary>The start of a value, quoted, so a long one stays readable.</summary>
     private static string Quote(string value) => value.Length <= 30 ? $"\"{value}\"" : $"\"{value[..30]}…\"";
-
-    /// <summary>
-    /// Names a Target Column by the Salesforce field mapped to it, the way Salesforce shows that field: a compound's
-    /// part as "LastName (part of Name)" rather than the flattened "NameLastName" it is stored under.
-    /// </summary>
-    private sealed class FieldNames(IReadOnlyList<TargetColumnDTO>? columns, IReadOnlyList<BindableFieldDTO>? fields) {
-        public string Describe(string column) => Field(column) is { } field ? $"{field}, stored in {column}" : $"column {column}";
-
-        private string? Field(string column) {
-            if (fields?.FirstOrDefault(f => f.MappedColumnName == column) is { } field) {
-                return Readable(field.Name, field.ParentName);
-            }
-            return columns?.FirstOrDefault(c => c.ColumnName == column)?.MappedSalesforceFieldName is { } mapped
-                ? Readable(mapped, fields?.FirstOrDefault(f => f.Name == mapped)?.ParentName)
-                : null;
-        }
-
-        private static string Readable(string name, string? parent) =>
-            parent is not null && name.StartsWith(parent, StringComparison.Ordinal) && name.Length > parent.Length
-                ? $"{name[parent.Length..]} (part of {parent})"
-                : name;
-    }
 
     private static string In(string? column) => column is null ? "" : $" ({column})";
     private static string Under(string? constraint) => constraint is null ? "" : $" (constraint {constraint})";

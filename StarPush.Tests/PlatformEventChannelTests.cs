@@ -1,13 +1,7 @@
-using Application.Services;
 using Database.Models;
-using Database.Repositories.Interfaces;
 using DTO;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
-using NSubstitute;
-using Salesforce;
-using Salesforce.Auth;
 using Salesforce.Clients;
+using StarPush.Tests.Support;
 using System.ComponentModel.DataAnnotations;
 
 namespace StarPush.Tests;
@@ -64,7 +58,7 @@ public class PlatformEventChannelTests {
     [InlineData("Sales__Events__chn")]       // consecutive underscores in the name
     [InlineData("SalesEvents___chn")]        // trailing underscore before the suffix
     public async Task CreateChannel_RejectsInvalidFullName(string fullName) {
-        var harness = new Harness();
+        var harness = new PlatformEventChannelHarness();
 
         await Assert.ThrowsAsync<ValidationException>(() => harness.Service.CreateDataChannelAsync(
             new NewChannelDTO { FullName = fullName, Label = "Test" }, Ct));
@@ -74,7 +68,7 @@ public class PlatformEventChannelTests {
 
     [Fact]
     public async Task CreateChannel_RejectsMissingLabel() {
-        var harness = new Harness();
+        var harness = new PlatformEventChannelHarness();
 
         await Assert.ThrowsAsync<ValidationException>(() => harness.Service.CreateDataChannelAsync(
             new NewChannelDTO { FullName = "SalesEvents__chn", Label = "  " }, Ct));
@@ -88,7 +82,7 @@ public class PlatformEventChannelTests {
 
     [Fact]
     public async Task UpdateChannel_RejectsChangedChannelType() {
-        var harness = new Harness();
+        var harness = new PlatformEventChannelHarness();
         harness.WithChannel(ChannelFixture("data"));
 
         var ex = await Assert.ThrowsAsync<ValidationException>(() => harness.Service.UpdateChannelAsync(
@@ -100,7 +94,7 @@ public class PlatformEventChannelTests {
 
     [Fact]
     public async Task UpdateChannel_AllowsMatchingChannelType() {
-        var harness = new Harness();
+        var harness = new PlatformEventChannelHarness();
         harness.WithChannel(ChannelFixture("data"));
 
         // Resending the unchanged value is legal, so this gets far enough to attempt the callout.
@@ -112,7 +106,7 @@ public class PlatformEventChannelTests {
 
     [Fact]
     public async Task UpdateChannelMember_RejectsChangedSelectedEntity() {
-        var harness = new Harness();
+        var harness = new PlatformEventChannelHarness();
         harness.WithChannel(ChannelFixture("data"));
         harness.WithMember(MemberFixture("AccountChangeEvent"));
 
@@ -129,7 +123,7 @@ public class PlatformEventChannelTests {
 
     [Fact]
     public async Task AddChannelMembers_RejectsPlatformEventOnDataChannel() {
-        var harness = new Harness();
+        var harness = new PlatformEventChannelHarness();
         harness.WithChannel(ChannelFixture("data"));
 
         var ex = await Assert.ThrowsAsync<ValidationException>(() => harness.Service.AddChannelMembersAsync(
@@ -141,7 +135,7 @@ public class PlatformEventChannelTests {
 
     [Fact]
     public async Task AddChannelMembers_RejectsChangeEventOnEventChannel() {
-        var harness = new Harness();
+        var harness = new PlatformEventChannelHarness();
         harness.WithChannel(ChannelFixture("event"));
 
         var ex = await Assert.ThrowsAsync<ValidationException>(() => harness.Service.AddChannelMembersAsync(
@@ -153,7 +147,7 @@ public class PlatformEventChannelTests {
 
     [Fact]
     public async Task AddChannelMembers_RejectsMissingEntity() {
-        var harness = new Harness();
+        var harness = new PlatformEventChannelHarness();
         harness.WithChannel(ChannelFixture("data"));
 
         await Assert.ThrowsAsync<ValidationException>(() => harness.Service.AddChannelMembersAsync(
@@ -164,7 +158,7 @@ public class PlatformEventChannelTests {
 
     [Fact]
     public async Task AddChannelMembers_AcceptsChangeEventOnDataChannel() {
-        var harness = new Harness();
+        var harness = new PlatformEventChannelHarness();
         harness.WithChannel(ChannelFixture("data"));
 
         // A valid pairing passes validation, so the failure comes from the blocked HTTP call instead.
@@ -180,7 +174,7 @@ public class PlatformEventChannelTests {
 
     [Fact]
     public async Task RemoveChannelMember_ThrowsForUnknownMember() {
-        var harness = new Harness();
+        var harness = new PlatformEventChannelHarness();
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() => harness.Service.RemoveChannelMemberAsync(99, Ct));
         Assert.False(harness.CalledSalesforce);
@@ -212,51 +206,4 @@ public class PlatformEventChannelTests {
     private static AddChannelMembersDTO Batch(string entity) => new() {
         Members = [new CreateChannelMemberDTO { SelectedEntity = entity }]
     };
-
-    private sealed class Harness {
-        public IPlatformEventChannelRepository Repo { get; }
-        public PlatformEventService Service { get; }
-        public bool CalledSalesforce => _handler.WasCalled;
-
-        private readonly BlockingHandler _handler = new();
-
-        public Harness() {
-            Repo = Substitute.For<IPlatformEventChannelRepository>();
-            Repo.GetChannelsAsync(Arg.Any<CancellationToken>()).Returns(new List<PlatformEventChannelEntity>());
-
-            var config = Options.Create(new SalesforceConfig { ApiVersion = "61.0" });
-
-            // The org's host is resolved per request now, so it comes from the credential source rather than
-            // configuration. A stub value is enough: no test here is allowed to reach the wire.
-            var connections = Substitute.For<IOrgConnectionSource>();
-            connections.GetOrgUrlAsync(Arg.Any<CancellationToken>()).Returns("https://example.my.salesforce.com");
-
-            var toolingClient = new SalesforceToolingClient(
-                new HttpClient(_handler),
-                connections,
-                config,
-                NullLogger<SalesforceToolingClient>.Instance);
-
-            Service = new PlatformEventService(toolingClient, Repo, Substitute.For<IMetaRepository>(),
-                Substitute.For<Application.Bindings.IConfigurationChangeSignal>(), NullLogger<PlatformEventService>.Instance);
-        }
-
-        public void WithChannel(PlatformEventChannelEntity channel) =>
-            Repo.GetChannelByIdAsync(channel.Id, Arg.Any<CancellationToken>()).Returns(channel);
-
-        public void WithMember(PlatformEventChannelMemberEntity member) =>
-            Repo.GetMemberByIdAsync(member.Id, Arg.Any<CancellationToken>()).Returns(member);
-    }
-
-    /// <summary>
-    /// Records that a request was attempted and then fails it, so no test can reach a real org.
-    /// </summary>
-    private sealed class BlockingHandler : HttpMessageHandler {
-        public bool WasCalled { get; private set; }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
-            WasCalled = true;
-            throw new HttpRequestException("Salesforce calls are blocked in unit tests.");
-        }
-    }
 }

@@ -39,18 +39,6 @@ public static class TypeCompatibilityChecker {
         [SalesforceFieldType.StringPlusClob] = 131072
     };
 
-    /// <summary>The shape of a target column, once the dialect's type name has been classified.</summary>
-    private enum ColumnFamily {
-        Unknown,
-        Text,
-        Integer,
-        Decimal,
-        Boolean,
-        Date,
-        Time,
-        Timestamp
-    }
-
     public static FieldCompatibility Check(string salesforceFieldName, SalesforceFieldType fieldType,
         ColumnMetadata column, TargetDatabaseEngine engine) {
         ArgumentNullException.ThrowIfNull(column);

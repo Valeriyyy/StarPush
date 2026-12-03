@@ -24,5 +24,3 @@ public interface IWritebackPositionStore {
     /// <summary>Forgets the position and every table's start: Writeback is no longer armed.</summary>
     Task ClearAsync(CancellationToken cancellationToken = default);
 }
-
-public sealed record StoredWritebackPosition(WritebackPosition Position, DateTime At);

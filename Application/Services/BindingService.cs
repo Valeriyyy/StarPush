@@ -970,45 +970,6 @@ public class BindingService : IBindingService {
         ?? throw new KeyNotFoundException($"Writeback Failure {failureId} was not found.");
 
     /// <summary>
-    /// A Binding's Writeback settings: stored, or proposed by an edit.
-    /// </summary>
-    private sealed record WritebackSettings(string? KeyColumn, string? KeyField,
-        IReadOnlyDictionary<string, FieldDirection> Chosen, IReadOnlyDictionary<string, string> Defaults) {
-
-        public static WritebackSettings Stored(CDCSchema binding, IEnumerable<MappedField> mappings,
-            IEnumerable<WritebackDefault> defaults) => new(
-            binding.WritebackKeyColumn, binding.WritebackKeySalesforceField,
-            mappings.Where(m => m.SalesforceFieldName != KeyMapping.FieldName)
-                .ToDictionary(m => m.SalesforceFieldName, m => m.FieldDirection, StringComparer.OrdinalIgnoreCase),
-            defaults.ToDictionary(d => d.SalesforceFieldName, d => d.Value, StringComparer.OrdinalIgnoreCase));
-    }
-
-    /// <summary>One Field Mapping, judged for Writeback.</summary>
-    private sealed record FieldAssessment(MappedField Mapping, ColumnMetadata Column, SObjectField? SalesforceField,
-        FieldDirection Chosen, FieldDirection Effective, bool Forced, string? Reason);
-
-    /// <summary>Everything decided about one Binding's Writeback.</summary>
-    private sealed class WritebackAssessment {
-        public List<WritebackIssueDTO> Issues { get; } = [];
-        public List<string> Warnings { get; } = [];
-        public List<FieldAssessment> Fields { get; } = [];
-        public List<WritebackRequiredFieldDTO> RequiredFields { get; } = [];
-        public List<string> KeyColumnCandidates { get; set; } = [];
-        public List<string> ExternalIdFields { get; set; } = [];
-
-        /// <summary>Why Two-way cannot be chosen at all; null when it can.</summary>
-        public string? UnavailableReason { get; set; }
-
-        /// <summary>Why nothing could be decided right now (Salesforce or the database unreachable); null when it could.</summary>
-        public string? CheckUnavailable { get; set; }
-
-        /// <summary>What the worker runs, set only when there are no issues.</summary>
-        public WritebackBindingPlan? Plan { get; set; }
-
-        public void Issue(string message, string? sql = null) => Issues.Add(new WritebackIssueDTO { Message = message, Sql = sql });
-    }
-
-    /// <summary>
     /// Judges whether a Binding can be Two-way with these settings: the Target Database Engine and its
     /// prerequisites, the Writeback Key, every field's effective direction, and the required Salesforce fields.
     /// </summary>
@@ -1168,7 +1129,7 @@ public class BindingService : IBindingService {
                 }
             }
 
-            assessment.Fields.Add(new FieldAssessment(mapping, column, salesforceField, chosen,
+            assessment.Fields.Add(new WritebackFieldAssessment(mapping, column, salesforceField, chosen,
                 forced?.Direction ?? chosen, forced is not null, forced?.Reason));
         }
     }

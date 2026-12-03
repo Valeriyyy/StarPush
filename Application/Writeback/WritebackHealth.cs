@@ -5,9 +5,7 @@ namespace Application.Writeback;
 
 /// <summary>The one <see cref="IWritebackHealth"/>, written by the Writeback worker.</summary>
 public sealed class WritebackHealth : IWritebackHealth {
-    private volatile Snapshot _current = new(RunState.Idle, null, null, null);
-
-    private sealed record Snapshot(RunState State, string? Reason, WritebackLag? Lag, DateTimeOffset? LastAppliedAt);
+    private volatile WritebackHealthSnapshot _current = new(RunState.Idle, null, null, null);
 
     public RunState State => _current.State;
     public string? Reason => _current.Reason;

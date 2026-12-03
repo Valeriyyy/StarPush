@@ -10,12 +10,9 @@ public sealed class InboundHealth : IInboundHealth {
 
     public const string StartingReason = "Starting…";
 
-    private sealed record Snapshot(RunState State, string? Reason, DateTimeOffset? NextAttemptAt, bool Starting,
-        DateTimeOffset Since);
-
     private readonly object _gate = new();
     private readonly TimeProvider _time;
-    private volatile Snapshot _current;
+    private volatile InboundHealthSnapshot _current;
     private long _eventsApplied;
     private DateTimeOffset? _lastHeardAt;
     private DateTimeOffset? _lastAppliedAt;
@@ -23,7 +20,7 @@ public sealed class InboundHealth : IInboundHealth {
     public InboundHealth(TimeProvider time) {
         _time = time;
         StartedAt = time.GetUtcNow();
-        _current = new Snapshot(RunState.Retrying, StartingReason, null, true, StartedAt);
+        _current = new InboundHealthSnapshot(RunState.Retrying, StartingReason, null, true, StartedAt);
     }
 
     public RunState State => _current.State;
@@ -43,7 +40,7 @@ public sealed class InboundHealth : IInboundHealth {
     }
 
     public void Set(RunState state, string? reason = null, DateTimeOffset? nextAttemptAt = null) =>
-        _current = new Snapshot(state, reason, nextAttemptAt, false, _time.GetUtcNow());
+        _current = new InboundHealthSnapshot(state, reason, nextAttemptAt, false, _time.GetUtcNow());
 
     public void Heard(DateTimeOffset at) {
         lock (_gate) { _lastHeardAt = at; }

@@ -1,7 +1,7 @@
 using Dapper;
 using Database.Writeback;
-using Microsoft.Extensions.Logging.Abstractions;
 using MySqlConnector;
+using StarPush.Tests.Support;
 
 namespace StarPush.Tests;
 
@@ -18,67 +18,10 @@ namespace StarPush.Tests;
 /// </remarks>
 [Collection(MySqlTargetDatabase.Name)]
 public class MySqlWritebackTests {
-    private const string Variable = "STARPUSH_TEST_MYSQL_TARGET_DATABASE";
-    private const string ReplicationVariable = "STARPUSH_TEST_MYSQL_REPLICATION";
+    internal const string Variable = "STARPUSH_TEST_MYSQL_TARGET_DATABASE";
+    internal const string ReplicationVariable = "STARPUSH_TEST_MYSQL_REPLICATION";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private sealed class Scratch : IAsyncDisposable {
-        public required string ConnectionString { get; init; }
-        public required string ReplicationConnectionString { get; init; }
-        public required InMemoryPositions Positions { get; init; }
-        public required MySqlWriteback Writeback { get; init; }
-        public required string Database { get; init; }
-        public List<string> Tables { get; } = [];
-        public WritebackEndpoints Endpoints => new(ConnectionString, ReplicationConnectionString);
-
-        public static async Task<Scratch> CreateAsync() {
-            var connectionString = Environment.GetEnvironmentVariable(Variable);
-            Assert.SkipWhen(string.IsNullOrWhiteSpace(connectionString), $"Set {Variable} to a MySQL connection string to run this test.");
-
-            await using var connection = new MySqlConnection(connectionString);
-            var server = await connection.QuerySingleAsync<(string Version, string GtidMode, string RowMetadata)>(
-                "SELECT VERSION(), @@GLOBAL.gtid_mode, @@GLOBAL.binlog_row_metadata");
-            Assert.SkipWhen(MySqlWriteback.Unavailable(server.Version) is not null || server.GtidMode != "ON" || server.RowMetadata != "FULL",
-                $"Writeback needs MySQL 8.4+ with gtid_mode = ON and binlog_row_metadata = FULL; {Variable} has {server.Version}, gtid_mode {server.GtidMode}, binlog_row_metadata {server.RowMetadata}.");
-
-            var replication = new MySqlConnectionStringBuilder(connectionString);
-            if (Environment.GetEnvironmentVariable(ReplicationVariable) is { Length: > 0 } credential) {
-                var login = new MySqlConnectionStringBuilder(credential);
-                replication.UserID = login.UserID;
-                replication.Password = login.Password;
-            }
-
-            var positions = new InMemoryPositions();
-            return new Scratch {
-                ConnectionString = connectionString!,
-                ReplicationConnectionString = replication.ConnectionString,
-                Positions = positions,
-                Writeback = new MySqlWriteback(NullLoggerFactory.Instance, positions),
-                Database = connection.Database
-            };
-        }
-
-        public async Task<WritebackTable> TableAsync(string columns = "id int PRIMARY KEY, sf_id varchar(18) UNIQUE, phone varchar(40)") {
-            var name = $"wb_test_{Guid.NewGuid():N}"[..30];
-            Tables.Add(name);
-            await ExecuteAsync($"CREATE TABLE {name} ({columns})");
-            return new WritebackTable(null, name);
-        }
-
-        public WritebackTable Named(WritebackTable table) => new(Database, table.Table);
-
-        public async Task ExecuteAsync(string sql, string? connectionString = null) {
-            await using var connection = new MySqlConnection(connectionString ?? ConnectionString);
-            await connection.ExecuteAsync(sql);
-        }
-
-        public async ValueTask DisposeAsync() {
-            foreach (var table in Tables) {
-                await ExecuteAsync($"DROP TABLE IF EXISTS {table}");
-            }
-        }
-    }
 
     private static async Task<ChangeTransaction> NextAsync(IAsyncEnumerator<ChangeTransaction> changes) {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
@@ -91,7 +34,7 @@ public class MySqlWritebackTests {
 
     [Fact]
     public async Task OnAReadyServer_EveryPrerequisiteIsMet() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync();
 
         Assert.Empty(await scratch.Writeback.CheckPrerequisitesAsync(scratch.Endpoints, [table], Ct));
@@ -100,7 +43,7 @@ public class MySqlWritebackTests {
 
     [Fact]
     public async Task OtherSessionsChangesArrive_WithTheOldRow_ButThisApplicationsTaggedWritesDoNot() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync();
         await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
         var tagged = scratch.Writeback.CreateTaggedRepository(scratch.ConnectionString);
@@ -130,7 +73,7 @@ public class MySqlWritebackTests {
 
     [Fact]
     public async Task ATableMadeTwoWayLater_SendsNothingFromBeforeThen_EvenWhileWritebackIsBehind() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var first = await scratch.TableAsync();
         var later = await scratch.TableAsync();
         await scratch.Writeback.ArmAsync(scratch.Endpoints, [first], Ct);
@@ -149,7 +92,7 @@ public class MySqlWritebackTests {
 
     [Fact]
     public async Task ReopeningTheStream_ResumesAfterTheLastConfirmedTransaction() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync();
         await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
 
@@ -170,7 +113,7 @@ public class MySqlWritebackTests {
 
     [Fact]
     public async Task ASavepoint_DoesNotSplitTheTransaction() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync();
         await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
 
@@ -194,7 +137,7 @@ public class MySqlWritebackTests {
 
     [Fact]
     public async Task WhileNothingIsWrittenBack_ThePositionKeepsUpWithTheServer_SoItNeitherAgesNorIsPurged() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync();
         var other = await scratch.TableAsync();
         await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
@@ -235,7 +178,7 @@ public class MySqlWritebackTests {
 
     [Fact]
     public async Task ChangesOnBothSidesOfABinaryLogRotation_AllArrive() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var admin = Environment.GetEnvironmentVariable("STARPUSH_TEST_MYSQL_ADMIN");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(admin),
             "Set STARPUSH_TEST_MYSQL_ADMIN (User ID=…;Password=…, a login with RELOAD) to rotate the binary log.");
@@ -265,7 +208,7 @@ public class MySqlWritebackTests {
 
     [Fact]
     public async Task APositionInABinaryLogTheServerHasPurged_IsLost() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync();
         await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
         await scratch.Positions.SaveAsync(new WritebackPosition("binlog.000000:4"), DateTime.UtcNow, Ct);
@@ -277,7 +220,7 @@ public class MySqlWritebackTests {
 
     [Fact]
     public async Task Disarming_ForgetsThePosition_AndChangesNothingOnTheServer() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync();
         await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
         Assert.NotNull(await scratch.Positions.GetAsync(Ct));
@@ -295,7 +238,7 @@ public class MySqlWritebackTests {
 
     [Fact]
     public async Task ValuesArrive_AsMySqlConnectorWouldReadThemFromTheTable() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync(
             "id int PRIMARY KEY, big bigint unsigned, small tinyint, amount decimal(12,2), notes text, data json, " +
             "size enum('S','M','L'), tags set('a','b','c'), active bit(1), at datetime(3), name varchar(20)");
@@ -324,10 +267,10 @@ public class MySqlWritebackTests {
 
     #region A login that may not tag
 
-    private static string Untagged(Scratch scratch) =>
+    private static string Untagged(MySqlWritebackScratch scratch) =>
         new MySqlConnectionStringBuilder(scratch.ConnectionString) { UserID = "starpush_untagged", Password = "untagged" }.ConnectionString;
 
-    private static async Task SkipUnlessUntaggedLoginExists(Scratch scratch) {
+    private static async Task SkipUnlessUntaggedLoginExists(MySqlWritebackScratch scratch) {
         try {
             await using var connection = new MySqlConnection(Untagged(scratch));
             await connection.OpenAsync(Ct);
@@ -338,7 +281,7 @@ public class MySqlWritebackTests {
 
     [Fact]
     public async Task ALoginThatCannotTag_NeverWrites_BecauseAnUntaggedWriteWouldBeEchoedBack() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await MySqlWritebackScratch.CreateAsync();
         await SkipUnlessUntaggedLoginExists(scratch);
         var table = await scratch.TableAsync();
         await scratch.ExecuteAsync($"INSERT INTO {table.Table} (id, phone) VALUES (1, 'unchanged')");
@@ -353,7 +296,7 @@ public class MySqlWritebackTests {
 
     [Fact]
     public async Task ALoginThatCannotTag_IsAnUnmetPrerequisite_WithTheGrantThatFixesIt() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await MySqlWritebackScratch.CreateAsync();
         await SkipUnlessUntaggedLoginExists(scratch);
         var table = await scratch.TableAsync();
 
@@ -368,44 +311,11 @@ public class MySqlWritebackTests {
 
     [Fact]
     public async Task ATableWithTextInAnotherCharacterSet_IsAnUnmetPrerequisite() {
-        await using var scratch = await Scratch.CreateAsync();
+        await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync("id int PRIMARY KEY, name varchar(20) CHARACTER SET latin1");
 
         var prerequisite = Assert.Single(await scratch.Writeback.CheckPrerequisitesAsync(scratch.Endpoints, [table], Ct));
         Assert.Contains("name: latin1", prerequisite.Message);
         Assert.Contains("CONVERT TO CHARACTER SET utf8mb4", prerequisite.FixSql);
     }
-
-    /// <summary>The App Database's position store, in memory.</summary>
-    private sealed class InMemoryPositions : IWritebackPositionStore {
-        private StoredWritebackPosition? _position;
-        private Dictionary<string, WritebackPosition> _starts = new(StringComparer.OrdinalIgnoreCase);
-
-        public Task<StoredWritebackPosition?> GetAsync(CancellationToken cancellationToken = default) => Task.FromResult(_position);
-
-        public Task SaveAsync(WritebackPosition position, DateTime at, CancellationToken cancellationToken = default) {
-            _position = new StoredWritebackPosition(position, at);
-            return Task.CompletedTask;
-        }
-
-        public Task<IReadOnlyDictionary<string, WritebackPosition>> GetTableStartsAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyDictionary<string, WritebackPosition>>(new Dictionary<string, WritebackPosition>(_starts, StringComparer.OrdinalIgnoreCase));
-
-        public Task SetTableStartsAsync(IReadOnlyDictionary<string, WritebackPosition> starts, CancellationToken cancellationToken = default) {
-            _starts = new Dictionary<string, WritebackPosition>(starts, StringComparer.OrdinalIgnoreCase);
-            return Task.CompletedTask;
-        }
-
-        public Task ClearAsync(CancellationToken cancellationToken = default) {
-            _position = null;
-            _starts.Clear();
-            return Task.CompletedTask;
-        }
-    }
-}
-
-/// <summary>Tests that read the MySQL test server's binary log run one class at a time: a reader's server id is unique.</summary>
-[CollectionDefinition(Name)]
-public sealed class MySqlTargetDatabase {
-    public const string Name = "MySQL target database";
 }

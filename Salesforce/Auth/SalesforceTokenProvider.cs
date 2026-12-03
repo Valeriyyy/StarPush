@@ -140,6 +140,4 @@ public sealed class SalesforceTokenProvider : ISalesforceTokenProvider {
 
         return token;
     }
-
-    private sealed record CachedToken(AuthToken Token, DateTimeOffset ExpiresAt);
 }

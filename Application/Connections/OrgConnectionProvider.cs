@@ -12,18 +12,7 @@ public sealed class OrgConnectionProvider : IOrgConnectionProvider {
     private readonly ILogger<OrgConnectionProvider> _logger;
     private readonly SemaphoreSlim _loadLock = new(1, 1);
 
-    /// <summary>
-    /// What has been loaded, held as one reference so a reader never sees half of it.
-    /// </summary>
-    /// <remarks>
-    /// A "loaded" flag beside a separate connection field would be two writes with no ordering between them,
-    /// and a reader outside the lock could see the flag set before the connection was visible — reporting no
-    /// Org Connection for one that exists, on exactly the code path that decides whether the worker runs. One
-    /// reference, written and read with <see cref="Volatile"/>, has no half-state to observe.
-    /// </remarks>
-    private sealed record Loaded(OrgConnection? Connection);
-
-    private Loaded? _loaded;
+    private LoadedOrgConnection? _loaded;
 
     public OrgConnectionProvider(IOrgConnectionRepository repository, ISecretProtector protector,
         ILogger<OrgConnectionProvider> logger) {
@@ -44,7 +33,7 @@ public sealed class OrgConnectionProvider : IOrgConnectionProvider {
             }
 
             var connection = await _repository.GetAsync(cancellationToken).ConfigureAwait(false);
-            Volatile.Write(ref _loaded, new Loaded(connection));
+            Volatile.Write(ref _loaded, new LoadedOrgConnection(connection));
             return connection;
         } finally {
             _loadLock.Release();

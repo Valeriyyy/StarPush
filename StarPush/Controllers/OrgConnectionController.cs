@@ -3,6 +3,7 @@ using Application.Pipeline;
 using DTO;
 using Microsoft.AspNetCore.Mvc;
 using Salesforce.Auth;
+using StarPush.Controllers.Responses;
 using StarPush.ViewModels;
 using System.ComponentModel.DataAnnotations;
 using System.Data.Common;
@@ -231,15 +232,4 @@ public class OrgConnectionController : Controller {
                 ex.Message));
         }
     }
-
-    // The error bodies, typed so the callback can turn them into a notice. They serialize camelCase exactly as
-    // the anonymous objects they replaced did: {error}, {error, detail}, {error, storedOrgId, discoveredOrgId}
-    // and {error, errorDescription, guidance, rawResponse}.
-    private record ErrorBody(string Error);
-
-    private sealed record DatabaseErrorBody(string Error, string Detail) : ErrorBody(Error);
-
-    private sealed record OrgMismatchBody(string Error, string StoredOrgId, string DiscoveredOrgId);
-
-    private sealed record SalesforceFailureBody(string Error, string ErrorDescription, string? Guidance, string RawResponse);
 }

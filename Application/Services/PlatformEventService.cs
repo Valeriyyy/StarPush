@@ -482,12 +482,6 @@ public class PlatformEventService : IPlatformEventService {
 
     #region Helpers
 
-    private static class MemberOutcome {
-        public const string Added = "Added";
-        public const string Failed = "Failed";
-        public const string NotAdded = "NotAdded";
-    }
-
     private async Task<PlatformEventChannelEntity> RequireChannelAsync(int id, CancellationToken cancellationToken) {
         return await _repo.GetChannelByIdAsync(id, cancellationToken).ConfigureAwait(false)
                ?? throw new KeyNotFoundException($"No platform event channel with ID {id}.");
