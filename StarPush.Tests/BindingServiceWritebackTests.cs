@@ -500,6 +500,7 @@ public class BindingServiceWritebackTests {
         var plan = await NewService().GetWritebackPlanAsync(Ct);
 
         Assert.Empty(plan.Bindings);
+        Assert.Contains("503", plan.CheckUnavailable);
         await _meta.DidNotReceiveWithAnyArgs().ForceBindingIncomplete(default, default);
     }
 

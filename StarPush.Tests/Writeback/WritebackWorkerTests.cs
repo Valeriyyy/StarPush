@@ -306,6 +306,24 @@ public class WritebackWorkerTests {
         Assert.Empty(harness.Capability.Armed);
     }
 
+    [Fact]
+    public async Task ABindingThatCannotBeCheckedJustNow_TakesNothingDown_SoItsUnsentChangesAreKept() {
+        var harness = new WritebackHarness();
+        var ready = harness.Plan;
+        harness.Plan = new WritebackPlan {
+            Capability = harness.Capability, Endpoints = Endpoints, CheckUnavailable = "Salesforce could not describe Account."
+        };
+        harness.Target.GetAsync(Arg.Any<CancellationToken>())
+            .Returns(new TargetConnection { WritebackArmedAt = DateTime.UtcNow });
+        var plans = 0;
+        harness.Bindings.GetWritebackPlanAsync(Arg.Any<CancellationToken>()).Returns(_ => ++plans < 3 ? harness.Plan : ready);
+
+        await harness.RunUntilConfirmed(Transaction(Delete(Row(("id", 7)))));
+
+        // Checked again by itself, and carried on without ever disarming.
+        Assert.Equal(["tag", "arm"], harness.Capability.Log);
+    }
+
     #region Incidents
 
     [Fact]

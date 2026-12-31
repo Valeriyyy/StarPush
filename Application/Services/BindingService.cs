@@ -866,6 +866,7 @@ public class BindingService : IBindingService {
                     : null;
 
         var plans = new List<WritebackBindingPlan>();
+        string? uncheckedReason = null;
         foreach (var binding in twoWay) {
             var mappings = await ReadMappings(binding.Id).ConfigureAwait(false);
             var defaults = await _meta.GetWritebackDefaults(binding.Id).ConfigureAwait(false);
@@ -875,15 +876,17 @@ public class BindingService : IBindingService {
                 assessment = await AssessWriteback(binding, mappings, WritebackSettings.Stored(binding, mappings, defaults),
                     includeEnvironment: blocked is null, saving: false, cancellationToken).ConfigureAwait(false);
             } catch (Exception ex) when (ex is not OperationCanceledException) {
-                _logger.LogWarning(ex, "Could not check Two-way Binding {BindingId} ({Table}); leaving it out of Writeback this time",
+                _logger.LogWarning(ex, "Could not check Two-way Binding {BindingId} ({Table}); Writeback waits until it can be",
                     binding.Id, binding.DbSchemaFullName);
+                uncheckedReason ??= $"The Binding to {binding.DbSchemaFullName} could not be checked: {ex.Message}";
                 continue;
             }
 
             if (assessment.CheckUnavailable is { } unavailable) {
                 // A Salesforce or database that cannot be reached is not proof the Binding is broken.
-                _logger.LogWarning("Could not check Two-way Binding {BindingId} ({Table}): {Reason}. It is kept, and left out of Writeback until it can be.",
+                _logger.LogWarning("Could not check Two-way Binding {BindingId} ({Table}): {Reason}. It is kept, and Writeback waits until it can be.",
                     binding.Id, binding.DbSchemaFullName, unavailable);
+                uncheckedReason ??= unavailable;
                 continue;
             }
 
@@ -902,7 +905,8 @@ public class BindingService : IBindingService {
             Bindings = plans,
             Capability = capability,
             Endpoints = endpoints,
-            BlockedReason = blocked
+            BlockedReason = blocked,
+            CheckUnavailable = uncheckedReason
         };
     }
 

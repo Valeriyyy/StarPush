@@ -267,6 +267,28 @@ public class SqlServerWritebackTests {
         Assert.Contains("warehouse", await scratch.CapturesAsync());
     }
 
+    [Fact]
+    public async Task ASwapCutShortBeforeItsStartWasStored_CarriesOnFromTheNewCapture() {
+        await using var scratch = await SqlServerWritebackScratch.CreateAsync();
+        var table = await scratch.TableAsync();
+        var sources = new[] { Source(table) };
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, sources, Ct);
+        // What a crash leaves: the Capture replaced, its start forgotten, and an edit since.
+        await scratch.Positions.SetTableStartsAsync(new Dictionary<string, WritebackPosition>(), Ct);
+        var old = (await scratch.CapturesAsync()).Last();
+        await scratch.AdminAsync($"""
+            EXEC sys.sp_cdc_disable_table 'dbo', '{table.Table}', '{old}';
+            EXEC sys.sp_cdc_enable_table 'dbo', '{table.Table}', @role_name = NULL, @capture_instance = '{old}2', @captured_column_list = '[id], [sf_id], [phone]';
+            """);
+        await scratch.ExecuteAsync($"INSERT INTO {table} (id, phone) VALUES (1, 'since the swap')");
+        await WaitUntilCapturedAsync(scratch, 1);
+
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, sources, Ct);
+        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, sources, Ct);
+        await using var changes = stream.ReadAsync(Ct).GetAsyncEnumerator(Ct);
+        Assert.Equal("since the swap", Assert.Single((await NextAsync(changes)).Changes).NewValues["phone"]);
+    }
+
     #endregion
 
     #region Losing the position
@@ -313,6 +335,24 @@ public class SqlServerWritebackTests {
         await scratch.Writeback.DisarmAsync(scratch.Endpoints, Ct);
         await using var changes = stream.ReadAsync(Ct).GetAsyncEnumerator(Ct);
         await Assert.ThrowsAsync<InvalidOperationException>(() => changes.MoveNextAsync().AsTask());
+    }
+
+    /// <summary>As after a restore without KEEP_CDC, for a login that cannot simply turn it on again.</summary>
+    [Fact]
+    public async Task CaptureTurnedOffBehindOurBack_IsALostPositionFirst_AndOnlyThenAnUnmetPrerequisite() {
+        await using var scratch = await SqlServerWritebackScratch.CreateAsync();
+        var table = await scratch.TableAsync();
+        await scratch.UseLoginAsync(owner: true);
+        await scratch.AdminAsync("EXEC sys.sp_cdc_enable_db");
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [Source(table)], Ct);
+        await scratch.TurnCaptureOffAsync();
+
+        // Demoting the Binding here would drop the position without an Incident.
+        Assert.Empty(await Required(scratch, Source(table)));
+        await Assert.ThrowsAsync<WritebackPositionLostException>(() => scratch.Writeback.PrepareTagAsync(scratch.Endpoints, Ct));
+
+        await scratch.Writeback.DisarmAsync(scratch.Endpoints, Ct);
+        Assert.Single(await Required(scratch, Source(table)));
     }
 
     private static async Task WaitUntilCapturedAsync(SqlServerWritebackScratch scratch, int rows) {
@@ -397,8 +437,12 @@ public class SqlServerWritebackTests {
 
         Assert.Empty(await Required(scratch, Source(table)));
         await AssertChangesFlow(scratch, table);
-        // More columns than captured is refused again, with a script that adds them.
-        Assert.Single(await Required(scratch, Source(table, "id", "sf_id", "phone", "notes")));
+        // Other columns than captured are refused again, with a script that captures them.
+        var notes = Assert.Single(await Required(scratch, Source(table, "id", "sf_id", "notes")));
+        await scratch.AdminAsync(notes.FixSql!);
+        Assert.Empty(await Required(scratch, Source(table, "id", "sf_id", "notes")));
+        // Back again: the older capture still has phone, but the newest is the one read from here on.
+        Assert.Single(await Required(scratch, Source(table)));
     }
 
     [Fact]

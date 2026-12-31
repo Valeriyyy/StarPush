@@ -78,6 +78,13 @@ public class WritebackWorker : BackgroundService {
                     continue;
                 }
 
+                if (plan.CheckUnavailable is { } unavailable) {
+                    _logger.LogWarning("Writeback waits, and is checked again in {Delay}s: {Reason}", RetryDelay.TotalSeconds, unavailable);
+                    await SetAsync(RunState.Retrying, unavailable).ConfigureAwait(false);
+                    await Task.Delay(RetryDelay, _time, stoppingToken).ConfigureAwait(false);
+                    continue;
+                }
+
                 if (!plan.HasWork) {
                     await DisarmIfArmed(plan, stoppingToken).ConfigureAwait(false);
                     await SetAsync(RunState.Idle).ConfigureAwait(false);

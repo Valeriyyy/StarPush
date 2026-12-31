@@ -22,6 +22,13 @@ public sealed class WritebackPlan {
     /// <summary>Why Writeback cannot run although Bindings want it, or null when it can.</summary>
     public string? BlockedReason { get; init; }
 
+    /// <summary>
+    /// Why a Two-way Binding could not be checked just now (Salesforce or the database unreachable), or null when all
+    /// were. Nothing may be armed or taken down on such a plan: that Binding would look like one no longer Two-way,
+    /// and the changes it has not sent yet would be dropped.
+    /// </summary>
+    public string? CheckUnavailable { get; init; }
+
     public bool HasWork => Bindings.Count > 0;
 
     public bool CanRun => HasWork && Capability is not null && Endpoints is not null && BlockedReason is null;

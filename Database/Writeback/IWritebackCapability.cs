@@ -20,7 +20,8 @@ public interface IWritebackCapability {
 
     /// <summary>
     /// Every unmet prerequisite for Writeback of these tables, each with the SQL that fixes it, and anything worth
-    /// knowing first (<see cref="WritebackPrerequisiteKind.Notice"/>). Empty when the database is ready.
+    /// knowing first (<see cref="WritebackPrerequisiteKind.Notice"/>). Nothing but
+    /// notices when the database is ready.
     /// </summary>
     Task<IReadOnlyList<WritebackPrerequisite>> CheckPrerequisitesAsync(WritebackEndpoints endpoints,
         IReadOnlyList<WritebackSource> sources, CancellationToken cancellationToken = default);

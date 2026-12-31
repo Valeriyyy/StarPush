@@ -240,7 +240,7 @@ internal sealed class SqlServerWritebackStream : IWritebackChangeStream {
         // Without the marker's own Capture from there on, our writes would look like someone else's.
         var tag = captures.FirstOrDefault(c => c.IsTag);
         return tag is null || needed.Values.Any(from => tag.Start > from)
-            ? $"SQL Server stopped capturing the marker table {SqlServerWriteback.TagTable} for a while, so StarPush's own writes cannot be told apart from everyone else's. Changes made since then were not written back to Salesforce."
+            ? SqlServerWriteback.TagGone
             : null;
     }
 

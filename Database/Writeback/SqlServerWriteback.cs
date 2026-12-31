@@ -39,7 +39,7 @@ public sealed class SqlServerWriteback : IWritebackCapability {
     internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
 
     /// <summary>How long capturing may be silent before it is reported. The job normally looks every 5 seconds.</summary>
-    public static readonly TimeSpan StalledAfter = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan StalledAfter = TimeSpan.FromMinutes(10);
 
     /// <summary>The same, when saving Two-way: the user is there to fix it, so there is no reason to wait.</summary>
     private static readonly TimeSpan StalledWhenSaving = TimeSpan.FromMinutes(1);
@@ -99,6 +99,12 @@ public sealed class SqlServerWriteback : IWritebackCapability {
         var reader = await Facts(replication, cancellationToken).ConfigureAwait(false);
         var captures = await Captures(connection, server, cancellationToken).ConfigureAwait(false);
 
+        // What was set up and is gone took unread changes with it. That is for arming to report as a lost position; a
+        // Binding demoted here first would lose them without a word. Afterwards this refuses it as usual.
+        var setup = await SetupGoneAsync(connection, server, captures, sources, cancellationToken).ConfigureAwait(false) is null
+            ? WritebackPrerequisiteKind.Required
+            : WritebackPrerequisiteKind.RequiredToSave;
+
         var usable = new List<(WritebackSource Source, int Id)>();
         foreach (var source in sources) {
             if (await TableId(connection, source.Table, cancellationToken).ConfigureAwait(false) is not { } id) {
@@ -114,12 +120,12 @@ public sealed class SqlServerWriteback : IWritebackCapability {
             if (!server.CaptureEnabled && !server.CanEnableCapture) {
                 unmet.Add(new WritebackPrerequisite(
                     $"SQL Server's Change Data Capture is off for the database, and '{server.UserName}' may not turn it on. Writeback reads changes from it. StarPush does the rest itself.",
-                    InDatabase(server) + server.EnableCaptureSql));
+                    InDatabase(server) + server.EnableCaptureSql, setup));
             }
         } else if (await IsSetUp(connection, replication, server, reader, captures, usable, cancellationToken).ConfigureAwait(false) is false) {
             unmet.Add(new WritebackPrerequisite(
                 $"'{server.UserName}' is not in the database's db_owner role, so StarPush cannot set up what Writeback reads. Someone who may can run this, or add the login to db_owner and StarPush does it itself.",
-                SetupScript(server, reader, captures, usable)));
+                SetupScript(server, reader, captures, usable), setup));
         }
 
         if (await StoppedJobAsync(connection, replication, server, captures.Count > 0, cancellationToken).ConfigureAwait(false) is { } stopped) {
@@ -128,12 +134,42 @@ public sealed class SqlServerWriteback : IWritebackCapability {
         return unmet;
     }
 
+    /// <summary>
+    /// Why the place Writeback had read up to no longer means anything, or null when it does or there is none: what an
+    /// earlier arming set up is gone, as after a restore without KEEP_CDC.
+    /// </summary>
+    private async Task<string?> SetupGoneAsync(SqlConnection connection, SqlServerFacts server, IReadOnlyList<SqlServerCapture> captures,
+        IReadOnlyList<WritebackSource> sources, CancellationToken cancellationToken) {
+        if (await _positions.GetAsync(cancellationToken).ConfigureAwait(false) is null) {
+            return null;
+        }
+        if (!server.CaptureEnabled) {
+            return "SQL Server's Change Data Capture was turned off for the database (or the database was restored without it), so changes made since were never written back to Salesforce.";
+        }
+        if (!await CanReadCaptures(connection, cancellationToken).ConfigureAwait(false)) {
+            // Not seeing them is no proof they are gone.
+            return null;
+        }
+        if (!captures.Any(c => c.IsTag)) {
+            return TagGone;
+        }
+
+        var starts = await _positions.GetTableStartsAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var source in sources.Where(s => starts.ContainsKey(s.Table.ToString()))) {
+            var id = await TableId(connection, source.Table, cancellationToken).ConfigureAwait(false);
+            if (id is not null && !captures.Any(c => c.IsOurs && c.SourceId == id)) {
+                return CaptureGone(source.Table);
+            }
+        }
+        return null;
+    }
+
     /// <summary>What another tool's Captures on the table mean, and what being captured does to it.</summary>
     internal static IEnumerable<WritebackPrerequisite> OfTable(WritebackSource source, IReadOnlyList<SqlServerCapture> captures) {
         var others = captures.Where(c => !c.IsOurs).ToList();
         if (others.Count >= MaxCapturesPerTable) {
             yield return new WritebackPrerequisite(
-                $"{source.Table} already has {others.Count} Change Data Capture instances from other tools ({string.Join(", ", others.Select(o => o.Instance))}), and SQL Server allows no more. Writeback needs one of its own.",
+                $"{source.Table} already has {others.Count} captures from other tools ({string.Join(", ", others.Select(o => o.Instance))}), and SQL Server allows no more. Writeback needs one of its own.",
                 $"-- Only if nothing reads it any more:\nEXEC sys.sp_cdc_disable_table @source_schema = {Literal(source.Table.Schema!)}, @source_name = {Literal(source.Table.Table)}, @capture_instance = {Literal(others[0].Instance)};");
             yield break;
         }
@@ -230,8 +266,9 @@ public sealed class SqlServerWriteback : IWritebackCapability {
         if (!server.CaptureEnabled || !captures.Any(c => c.IsTag)) {
             return false;
         }
-        var ours = sources.Select(s => captures.LastOrDefault(c => c.IsOurs && c.SourceId == s.Id && c.Holds(s.Source.Columns))).ToList();
-        if (ours.Contains(null)) {
+        var ours = sources.Select(s => captures.LastOrDefault(c => c.IsOurs && c.SourceId == s.Id)).ToList();
+        // The newest only: that is the one read from here on.
+        if (ours.Zip(sources).Any(p => p.First?.Holds(p.Second.Source.Columns) is not true)) {
             return false;
         }
 
@@ -272,11 +309,14 @@ public sealed class SqlServerWriteback : IWritebackCapability {
             script.Append(string.Join("\nGO\n", TagSetupSql)).Append("\nGO\n");
         }
         script.Append($"GRANT SELECT, INSERT, DELETE ON {TagTable} TO {Quote(server.UserName)};\n");
+        foreach (var table in CaptureTables) {
+            script.Append($"GRANT SELECT ON {table} TO {Quote(server.UserName)};\n");
+        }
 
         var instances = new List<string> { TagInstance };
         foreach (var (source, id) in sources) {
             var onTable = captures.Where(c => c.SourceId == id).ToList();
-            if (onTable.LastOrDefault(c => c.IsOurs && c.Holds(source.Columns)) is { } ready) {
+            if (onTable.LastOrDefault(c => c.IsOurs) is { } ready && ready.Holds(source.Columns)) {
                 instances.Add(ready.Instance);
                 continue;
             }
@@ -311,6 +351,10 @@ public sealed class SqlServerWriteback : IWritebackCapability {
     public async Task PrepareTagAsync(WritebackEndpoints endpoints, CancellationToken cancellationToken = default) {
         await using var connection = await OpenAsync(endpoints.ConnectionString, cancellationToken).ConfigureAwait(false);
         var server = await Facts(connection, cancellationToken).ConfigureAwait(false);
+        var before = await Captures(connection, server, cancellationToken).ConfigureAwait(false);
+        if (await SetupGoneAsync(connection, server, before, [], cancellationToken).ConfigureAwait(false) is { } gone) {
+            throw new WritebackPositionLostException(gone);
+        }
         if (!server.CaptureEnabled) {
             if (!server.CanEnableCapture) {
                 throw new InvalidOperationException(
@@ -328,7 +372,7 @@ public sealed class SqlServerWriteback : IWritebackCapability {
             server = server with { CaptureEnabled = true };
         }
 
-        if ((await Captures(connection, server, cancellationToken).ConfigureAwait(false)).Any(c => c.IsTag)) {
+        if (before.Any(c => c.IsTag)) {
             return;
         }
         if (!server.IsOwner) {
@@ -358,6 +402,10 @@ public sealed class SqlServerWriteback : IWritebackCapability {
             ids[id] = source;
         }
 
+        if (!await CanReadCaptures(connection, cancellationToken).ConfigureAwait(false)) {
+            // Seen as none, they would look dropped, and the position lost.
+            throw new InvalidOperationException($"'{server.UserName}' may not read which tables SQL Server captures (SELECT on {string.Join(", ", CaptureTables)}).");
+        }
         var captures = await Captures(connection, server, cancellationToken).ConfigureAwait(false);
         if (server.IsOwner) {
             // One left by a table no longer Two-way, or by an earlier arming, holds changes that must never be sent.
@@ -389,7 +437,11 @@ public sealed class SqlServerWriteback : IWritebackCapability {
                 // Otherwise there is no room until the change stream has read the old one: it replaces it then.
             }
 
-            starts[name] = known ? existing[name] : CommitLsn.Later(ours[0].Start, now).ToWritebackPosition();
+            // An owner dropped every Capture that was not wanted, so one still here is from this table's own setup, cut
+            // short before its start was stored (here, or while a Capture was swapped). Someone else's may be older.
+            starts[name] = known
+                ? existing[name]
+                : (server.IsOwner ? ours[0].Start : CommitLsn.Later(ours[0].Start, now)).ToWritebackPosition();
         }
 
         if (server.IsOwner) {
@@ -447,11 +499,18 @@ public sealed class SqlServerWriteback : IWritebackCapability {
                 TagTable, server.DatabaseName);
         }
 
-        if (!server.CaptureEnabled || !await _positions.GetEnabledCaptureAsync(cancellationToken).ConfigureAwait(false)) {
+        if (!await _positions.GetEnabledCaptureAsync(cancellationToken).ConfigureAwait(false)) {
+            return;
+        }
+        if (!server.CaptureEnabled) {
+            // Someone else turned it off. If they turn it on again, it is theirs.
+            await _positions.SetEnabledCaptureAsync(false, cancellationToken).ConfigureAwait(false);
             return;
         }
         var left = await Captures(connection, server, cancellationToken).ConfigureAwait(false);
         if (left.Count > 0) {
+            // Another tool relies on it now, so it is no longer StarPush's to turn off, even once that tool is done.
+            await _positions.SetEnabledCaptureAsync(false, cancellationToken).ConfigureAwait(false);
             _logger.LogInformation("Left SQL Server's Change Data Capture on in {Database}: {Captures} still use it", server.DatabaseName,
                 string.Join(", ", left.Select(c => c.Instance)));
             return;
@@ -575,6 +634,17 @@ public sealed class SqlServerWriteback : IWritebackCapability {
 
     private async Task SwapAsync(SqlConnection connection, SqlServerFacts server, WritebackSource source, int id,
         IReadOnlyList<SqlServerCapture> onTable, SqlServerCapture old, CancellationToken cancellationToken) {
+        // Not cancellable from here: a mapping saved again half-way would leave the Incident unrecorded. The start is
+        // forgotten first and stored last, so a crash in between makes the next arming take the new Capture's own start
+        // instead of finding the old start missing from it and calling the position lost.
+        cancellationToken.ThrowIfCancellationRequested();
+        cancellationToken = CancellationToken.None;
+        var name = source.Table.ToString();
+        var starts = new Dictionary<string, WritebackPosition>(
+            await _positions.GetTableStartsAsync(cancellationToken).ConfigureAwait(false), StringComparer.OrdinalIgnoreCase);
+        starts.Remove(name);
+        await _positions.SetTableStartsAsync(starts, cancellationToken).ConfigureAwait(false);
+
         var instance = InstanceName(id, onTable);
         await Execute(connection, $"""
             SET XACT_ABORT ON;
@@ -585,10 +655,7 @@ public sealed class SqlServerWriteback : IWritebackCapability {
             """, null, cancellationToken).ConfigureAwait(false);
 
         var made = (await Captures(connection, server, cancellationToken).ConfigureAwait(false)).Single(c => c.Instance == instance);
-        var starts = new Dictionary<string, WritebackPosition>(
-            await _positions.GetTableStartsAsync(cancellationToken).ConfigureAwait(false), StringComparer.OrdinalIgnoreCase) {
-            [source.Table.ToString()] = made.Start.ToWritebackPosition()
-        };
+        starts[name] = made.Start.ToWritebackPosition();
         await _positions.SetTableStartsAsync(starts, cancellationToken).ConfigureAwait(false);
         throw new WritebackChangesMissedException(
             $"The fields written back from {source.Table} changed, and another tool holds the table's second capture, so StarPush replaced its own without an overlap. Edits made to the table in the few seconds before may not have been written back.");
@@ -719,6 +786,9 @@ public sealed class SqlServerWriteback : IWritebackCapability {
         return new SqlServerWritebackStream(this, endpoints, from, tables, tableStarts);
     }
 
+    internal const string TagGone =
+        $"SQL Server stopped capturing the marker table {TagTable} for a while, so StarPush's own writes cannot be told apart from everyone else's. Changes made since then were not written back to Salesforce.";
+
     internal static string CaptureGone(WritebackTable table) =>
         $"SQL Server no longer captures the changes of {table} for Writeback (its capture was dropped, or the table or database was replaced), so changes made since it stopped were never written back to Salesforce.";
 
@@ -757,13 +827,16 @@ public sealed class SqlServerWriteback : IWritebackCapability {
     /// </summary>
     internal static async Task<IReadOnlyList<SqlServerCapture>> Captures(SqlConnection connection, SqlServerFacts server,
         CancellationToken cancellationToken) {
-        if (!server.CaptureEnabled || await connection.ExecuteScalarAsync<int?>(new CommandDefinition(
-                "SELECT HAS_PERMS_BY_NAME('cdc.change_tables', 'OBJECT', 'SELECT') & HAS_PERMS_BY_NAME('cdc.captured_columns', 'OBJECT', 'SELECT')",
-                cancellationToken: cancellationToken)).ConfigureAwait(false) != 1) {
+        if (!server.CaptureEnabled || !await CanReadCaptures(connection, cancellationToken).ConfigureAwait(false)) {
             return [];
         }
         return await ReadCaptures(connection, cancellationToken).ConfigureAwait(false);
     }
+
+    private static async Task<bool> CanReadCaptures(SqlConnection connection, CancellationToken cancellationToken) =>
+        await connection.ExecuteScalarAsync<int?>(new CommandDefinition(
+            "SELECT HAS_PERMS_BY_NAME('cdc.change_tables', 'OBJECT', 'SELECT') & HAS_PERMS_BY_NAME('cdc.captured_columns', 'OBJECT', 'SELECT')",
+            cancellationToken: cancellationToken)).ConfigureAwait(false) == 1;
 
     internal static async Task<IReadOnlyList<SqlServerCapture>> ReadCaptures(SqlConnection connection, CancellationToken cancellationToken) {
         var rows = await connection.QueryAsync<(string Instance, int SourceId, byte[] Start, DateTime CreatedAt, string Column)>(new CommandDefinition(@"
@@ -816,7 +889,10 @@ public sealed class SqlServerWriteback : IWritebackCapability {
     /// <summary>What the Replication Credential reads: our own Captures, and what says when and how they are filled.</summary>
     private static IEnumerable<string> ReaderTables(IEnumerable<string> instances) =>
         instances.Select(i => $"[cdc].{Quote($"{i}_CT")}")
-            .Concat(["[cdc].[change_tables]", "[cdc].[captured_columns]", "[cdc].[lsn_time_mapping]"]);
+            .Concat(CaptureTables);
+
+    /// <summary>What says which Captures there are, and which commits they hold.</summary>
+    private static IReadOnlyList<string> CaptureTables { get; } = ["[cdc].[change_tables]", "[cdc].[captured_columns]", "[cdc].[lsn_time_mapping]"];
 
     private static string GrantSql(SqlServerFacts reader, IEnumerable<string> instances) =>
         string.Join("\n", ReaderTables(instances).Select(t => $"GRANT SELECT ON {t} TO {Quote(reader.UserName)};")
@@ -850,7 +926,7 @@ public sealed class SqlServerWriteback : IWritebackCapability {
 
     private static string Qualified(WritebackTable table) => $"{Quote(table.Schema ?? "dbo")}.{Quote(table.Table)}";
 
-    private static string Literal(string text) => $"N'{text.Replace("'", "''")}'";
+    internal static string Literal(string text) => $"N'{text.Replace("'", "''")}'";
 
     #endregion
 }

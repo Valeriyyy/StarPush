@@ -27,15 +27,15 @@ public sealed record SqlServerFacts {
     public bool CanEnableCapture => IsSysadmin || HasRdsProcedure || HasCloudSqlProcedure || (IsAzureDatabase && IsOwner);
 
     public string EnableCaptureSql => HasRdsProcedure
-        ? $"EXEC msdb.dbo.rds_cdc_enable_db {Literal(DatabaseName)};"
+        ? $"EXEC msdb.dbo.rds_cdc_enable_db {SqlServerWriteback.Literal(DatabaseName)};"
         : HasCloudSqlProcedure
-            ? $"EXEC msdb.dbo.gcloudsql_cdc_enable_db {Literal(DatabaseName)};"
+            ? $"EXEC msdb.dbo.gcloudsql_cdc_enable_db {SqlServerWriteback.Literal(DatabaseName)};"
             : "EXEC sys.sp_cdc_enable_db;";
 
     public string DisableCaptureSql => HasRdsProcedure
-        ? $"EXEC msdb.dbo.rds_cdc_disable_db {Literal(DatabaseName)};"
+        ? $"EXEC msdb.dbo.rds_cdc_disable_db {SqlServerWriteback.Literal(DatabaseName)};"
         : HasCloudSqlProcedure
-            ? $"EXEC msdb.dbo.gcloudsql_cdc_disable_db {Literal(DatabaseName)};"
+            ? $"EXEC msdb.dbo.gcloudsql_cdc_disable_db {SqlServerWriteback.Literal(DatabaseName)};"
             : "EXEC sys.sp_cdc_disable_db;";
 
     /// <summary>
@@ -44,6 +44,4 @@ public sealed record SqlServerFacts {
     public string MonitorPermission => MajorVersion >= 16 && !IsAzureDatabase && !IsManagedInstance
         ? "VIEW DATABASE PERFORMANCE STATE"
         : "VIEW DATABASE STATE";
-
-    private static string Literal(string text) => $"N'{text.Replace("'", "''")}'";
 }

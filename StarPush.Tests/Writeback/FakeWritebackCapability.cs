@@ -16,7 +16,6 @@ internal sealed class FakeWritebackCapability : IWritebackCapability {
 
     public List<WritebackPosition> Confirmed { get; } = [];
     public List<IReadOnlyList<WritebackTable>> Armed { get; } = [];
-    public int Disarmed { get; private set; }
     public int StreamsOpened { get; private set; }
     public List<WritebackPrerequisite> Prerequisites { get; } = [];
     public List<string> Log { get; } = [];
@@ -71,7 +70,6 @@ internal sealed class FakeWritebackCapability : IWritebackCapability {
 
     public Task DisarmAsync(WritebackEndpoints endpoints, CancellationToken cancellationToken = default) {
         lock (Gate) {
-            Disarmed++;
             Log.Add("disarm");
         }
         return Task.CompletedTask;

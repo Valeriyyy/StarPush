@@ -59,7 +59,7 @@ internal sealed class SqlServerWritebackScratch : IAsyncDisposable {
         await AdminAsync($"CREATE LOGIN [{login}] WITH PASSWORD = '{password}'; CREATE USER [{login}] FOR LOGIN [{login}];");
         await AdminAsync(owner
             ? $"ALTER ROLE db_owner ADD MEMBER [{login}]"
-            : $"ALTER ROLE db_datareader ADD MEMBER [{login}]; ALTER ROLE db_datawriter ADD MEMBER [{login}];");
+            : $"GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::dbo TO [{login}]");
         ConnectionString = new SqlConnectionStringBuilder(_adminConnectionString) { UserID = login, Password = password }.ConnectionString;
     }
 
@@ -97,7 +97,8 @@ internal sealed class SqlServerWritebackScratch : IAsyncDisposable {
         return (await connection.QueryAsync<string>(sql)).ToList();
     }
 
-    public async ValueTask DisposeAsync() {
+    /// <summary>For the whole database, whoever turned it on.</summary>
+    public async Task TurnCaptureOffAsync() {
         await using var connection = new SqlConnection(new SqlConnectionStringBuilder(_adminConnectionString) { InitialCatalog = "master" }.ConnectionString);
         // Turning SQL Server CDC off first removes its Agent jobs, which dropping the database would leave behind.
         for (var attempt = 1; await connection.ExecuteScalarAsync<bool>($"SELECT is_cdc_enabled FROM sys.databases WHERE name = '{Database}'"); attempt++) {
@@ -112,6 +113,11 @@ internal sealed class SqlServerWritebackScratch : IAsyncDisposable {
                 await Task.Delay(1000);
             }
         }
+    }
+
+    public async ValueTask DisposeAsync() {
+        await TurnCaptureOffAsync();
+        await using var connection = new SqlConnection(new SqlConnectionStringBuilder(_adminConnectionString) { InitialCatalog = "master" }.ConnectionString);
         await connection.ExecuteAsync($"""
             ALTER DATABASE [{Database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
             DROP DATABASE [{Database}];
