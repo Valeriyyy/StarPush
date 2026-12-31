@@ -25,6 +25,10 @@ public sealed class WritebackBindingPlan {
     /// <summary>The fields whose effective Field Direction carries Writeback, each named as the REST API knows it.</summary>
     public required IReadOnlyList<WritebackField> Fields { get; init; }
 
+    /// <summary>The Target Table with every column Writeback reads from it.</summary>
+    public WritebackSource Source => new(Table,
+        [.. new[] { KeyMappingColumn, WritebackKey.Column }.Concat(Fields.Select(f => f.Column)).Distinct(StringComparer.OrdinalIgnoreCase)]);
+
     /// <summary>Writeback Defaults, already converted to the values sent, keyed by Salesforce field.</summary>
     public IReadOnlyList<WritebackDefaultValue> Defaults { get; init; } = [];
 }

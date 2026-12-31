@@ -271,6 +271,12 @@
                     <FieldMappings fields={target.fields} columns={target.columns} keyColumn={binding.keyMappingColumn}
                         bind:draft {validation} {checking} />
 
+                    {#if dirty && binding.writeback?.syncDirection === "TwoWay"}
+                        {#each binding.writeback.mappingWarnings as warning}
+                            <p class="flex gap-2 text-sm text-warning-700-300"><TriangleAlert class="size-4 shrink-0" />{warning}</p>
+                        {/each}
+                    {/if}
+
                     <div class="sticky bottom-0 flex flex-wrap items-center justify-end gap-3 border-t border-surface-200-800 bg-surface-50-950 py-3">
                         {#if dirty}
                             <span class="mr-auto text-sm text-warning-700-300">Unsaved changes</span>

@@ -27,4 +27,13 @@ internal sealed class InMemoryWritebackPositions : IWritebackPositionStore {
         _starts.Clear();
         return Task.CompletedTask;
     }
+
+    public bool EnabledCapture { get; private set; }
+
+    public Task<bool> GetEnabledCaptureAsync(CancellationToken cancellationToken = default) => Task.FromResult(EnabledCapture);
+
+    public Task SetEnabledCaptureAsync(bool enabled, CancellationToken cancellationToken = default) {
+        EnabledCapture = enabled;
+        return Task.CompletedTask;
+    }
 }

@@ -11,7 +11,13 @@
 <div class="space-y-1">
     <span class="label-text">{label}</span>
     <div class="flex w-full gap-2">
-        <input class="input min-w-0 flex-1 font-mono text-xs" readonly {value} aria-label={label} onfocus={e => e.currentTarget.select()} />
+        {#if value.includes("\n")}
+            <!-- An input would show a script on one line, where a comment swallows what follows it. -->
+            <textarea class="textarea min-w-0 flex-1 font-mono text-xs" readonly {value} rows={Math.min(value.split("\n").length, 12)} wrap="off"
+                aria-label={label} onfocus={e => e.currentTarget.select()}></textarea>
+        {:else}
+            <input class="input min-w-0 flex-1 font-mono text-xs" readonly {value} aria-label={label} onfocus={e => e.currentTarget.select()} />
+        {/if}
         <button type="button" class="btn-icon preset-tonal" onclick={() => copyText(value, c => copied = c)} aria-label="Copy {label}">
             {#if copied}<Check class="size-4" />{:else}<Copy class="size-4" />{/if}
         </button>

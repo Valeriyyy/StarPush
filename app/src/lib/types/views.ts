@@ -46,7 +46,7 @@ export interface StageView {
 /** A Run State as the card shows it: the four Run States, plus the moment after startup before the first. */
 export type RunStateView = "starting" | "idle" | "blocked" | "running" | "retrying";
 export type RunDirection = "inbound" | "writeback";
-export type IncidentKind = "retrying" | "blocked" | "checkpointDiscarded" | "writebackPositionLost" | "started" | "stopped";
+export type IncidentKind = "retrying" | "blocked" | "checkpointDiscarded" | "writebackPositionLost" | "writebackChangesMissed" | "started" | "stopped";
 
 /** The Overview's worker card. Also the answer of GET api/worker-status, which the card polls. */
 export interface WorkerStatusView {
@@ -518,6 +518,8 @@ export interface WritebackSetup {
     /** What refuses Two-way as the Binding is now configured. */
     issues: WritebackIssue[];
     warnings: string[];
+    /** What to know before changing which fields a Two-way Binding writes back. */
+    mappingWarnings: string[];
 }
 
 export interface WritebackField {

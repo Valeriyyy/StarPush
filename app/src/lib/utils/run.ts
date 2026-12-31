@@ -20,6 +20,7 @@ export const incidentKindLabel = {
     blocked: "Stopped",
     checkpointDiscarded: "Changes lost",
     writebackPositionLost: "Changes not written back",
+    writebackChangesMissed: "Changes may not be written back",
     started: "Started",
     stopped: "Stopped cleanly"
 } satisfies Record<IncidentKind, string>;

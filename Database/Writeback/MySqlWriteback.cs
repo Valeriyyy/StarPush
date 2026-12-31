@@ -78,7 +78,7 @@ public sealed class MySqlWriteback : IWritebackCapability {
     }
 
     public async Task<IReadOnlyList<WritebackPrerequisite>> CheckPrerequisitesAsync(WritebackEndpoints endpoints,
-        IReadOnlyList<WritebackTable> tables, CancellationToken cancellationToken = default) {
+        IReadOnlyList<WritebackSource> sources, CancellationToken cancellationToken = default) {
         var unmet = new List<WritebackPrerequisite>();
 
         await using (var connection = await OpenAsync(endpoints.ConnectionString, cancellationToken).ConfigureAwait(false)) {
@@ -101,7 +101,7 @@ public sealed class MySqlWriteback : IWritebackCapability {
                     $"GRANT TRANSACTION_GTID_TAG, SESSION_VARIABLES_ADMIN ON *.* TO {Account(server.UserName)};"));
             }
 
-            foreach (var table in tables) {
+            foreach (var table in sources.Select(s => s.Table)) {
                 var name = Resolve(table, connection.Database);
                 var exists = await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
                     "SELECT COUNT(*) > 0 FROM information_schema.TABLES WHERE TABLE_SCHEMA = @Schema AND TABLE_NAME = @Table",
@@ -241,7 +241,7 @@ public sealed class MySqlWriteback : IWritebackCapability {
         }
     }
 
-    public async Task ArmAsync(WritebackEndpoints endpoints, IReadOnlyList<WritebackTable> tables,
+    public async Task ArmAsync(WritebackEndpoints endpoints, IReadOnlyList<WritebackSource> sources,
         CancellationToken cancellationToken = default) {
         var database = new MySqlConnectionStringBuilder(endpoints.ConnectionString).Database;
         var now = await CurrentPosition(endpoints, cancellationToken).ConfigureAwait(false);
@@ -254,8 +254,8 @@ public sealed class MySqlWriteback : IWritebackCapability {
         // from before it became Two-way are never sent even while Writeback is catching up; a table no longer
         // listed is forgotten, so making it Two-way again starts it afresh.
         var existing = await _positions.GetTableStartsAsync(cancellationToken).ConfigureAwait(false);
-        var starts = tables
-            .Select(t => Resolve(t, database).ToString())
+        var starts = sources
+            .Select(s => Resolve(s.Table, database).ToString())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToDictionary(name => name, name => existing.TryGetValue(name, out var start) ? start : now.ToWritebackPosition(),
                 StringComparer.OrdinalIgnoreCase);
@@ -317,7 +317,7 @@ public sealed class MySqlWriteback : IWritebackCapability {
     #region Reading changes
 
     public async Task<IWritebackChangeStream> OpenStreamAsync(WritebackEndpoints endpoints,
-        CancellationToken cancellationToken = default) {
+        IReadOnlyList<WritebackSource> sources, CancellationToken cancellationToken = default) {
         var stored = await _positions.GetAsync(cancellationToken).ConfigureAwait(false)
                      ?? throw new InvalidOperationException("Writeback is not armed: there is no Writeback Position to read from.");
         var from = BinlogPosition.From(stored.Position);

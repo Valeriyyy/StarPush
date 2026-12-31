@@ -14,6 +14,8 @@
     // Each page load is one Binding (ADR 0006), so the loaded setup is read once and edited as a draft.
     const loaded = untrack(() => setup);
 
+    const warnings = [...loaded.warnings, ...loaded.mappingWarnings];
+
     let direction = $state<SyncDirection>(loaded.syncDirection);
     let keyColumn = $state(loaded.writebackKeyColumn ?? loaded.keyColumnCandidates[0] ?? "");
     let keyField = $state(loaded.writebackKeySalesforceField ?? loaded.externalIdFields[0] ?? "");
@@ -184,9 +186,9 @@
             </div>
         {/if}
 
-        {#if loaded.warnings.length > 0}
+        {#if warnings.length > 0}
             <ul class="space-y-1 text-sm">
-                {#each loaded.warnings as warning}
+                {#each warnings as warning}
                     <li class="flex gap-2 text-warning-700-300"><TriangleAlert class="size-4 shrink-0" />{warning}</li>
                 {/each}
             </ul>

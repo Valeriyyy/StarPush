@@ -37,7 +37,7 @@ public class MySqlWritebackTests {
         await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync();
 
-        Assert.Empty(await scratch.Writeback.CheckPrerequisitesAsync(scratch.Endpoints, [table], Ct));
+        Assert.Empty(await scratch.Writeback.CheckPrerequisitesAsync(scratch.Endpoints, [new(table, [])], Ct));
         Assert.Null(await scratch.Writeback.ProveReplicationCredentialAsync(scratch.ReplicationConnectionString, Ct));
     }
 
@@ -45,7 +45,7 @@ public class MySqlWritebackTests {
     public async Task OtherSessionsChangesArrive_WithTheOldRow_ButThisApplicationsTaggedWritesDoNot() {
         await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync();
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(table, [])], Ct);
         var tagged = scratch.Writeback.CreateTaggedRepository(scratch.ConnectionString);
 
         await scratch.ExecuteAsync($"INSERT INTO {table.Table} (id, phone) VALUES (7, '111')");
@@ -54,7 +54,7 @@ public class MySqlWritebackTests {
         await tagged.UpdateByKey(table.Table, "id", 7, new Dictionary<string, object?> { ["sf_id"] = "001000000000001AAA" }, Ct);
         await scratch.ExecuteAsync($"UPDATE {table.Table} SET phone = '222' WHERE id = 7");
 
-        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct);
+        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, [], Ct);
         await using var changes = stream.ReadAsync(Ct).GetAsyncEnumerator(Ct);
 
         var insert = Assert.Single((await NextAsync(changes)).Changes);
@@ -76,14 +76,14 @@ public class MySqlWritebackTests {
         await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var first = await scratch.TableAsync();
         var later = await scratch.TableAsync();
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [first], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(first, [])], Ct);
 
         await scratch.ExecuteAsync($"INSERT INTO {later.Table} (id, phone) VALUES (1, 'before it was Two-way')");
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [first, later], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(first, []), new(later, [])], Ct);
         await scratch.ExecuteAsync($"INSERT INTO {later.Table} (id, phone) VALUES (2, 'after')");
         await scratch.ExecuteAsync($"INSERT INTO {first.Table} (id, phone) VALUES (3, 'first table')");
 
-        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct);
+        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, [], Ct);
         await using var changes = stream.ReadAsync(Ct).GetAsyncEnumerator(Ct);
 
         Assert.Equal("after", Assert.Single((await NextAsync(changes)).Changes).NewValues["phone"]);
@@ -94,18 +94,18 @@ public class MySqlWritebackTests {
     public async Task ReopeningTheStream_ResumesAfterTheLastConfirmedTransaction() {
         await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync();
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(table, [])], Ct);
 
         await scratch.ExecuteAsync($"INSERT INTO {table.Table} (id, phone) VALUES (1, 'first')");
         await scratch.ExecuteAsync($"INSERT INTO {table.Table} (id, phone) VALUES (2, 'second')");
 
-        await using (var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct)) {
+        await using (var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, [], Ct)) {
             await using var changes = stream.ReadAsync(Ct).GetAsyncEnumerator(Ct);
             var first = await NextAsync(changes);
             await stream.ConfirmAsync(first.Position, Ct);
         }
 
-        await using var reopened = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct);
+        await using var reopened = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, [], Ct);
         await using var resumed = reopened.ReadAsync(Ct).GetAsyncEnumerator(Ct);
         var next = Assert.Single((await NextAsync(resumed)).Changes);
         Assert.Equal("second", next.NewValues["phone"]);
@@ -115,7 +115,7 @@ public class MySqlWritebackTests {
     public async Task ASavepoint_DoesNotSplitTheTransaction() {
         await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync();
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(table, [])], Ct);
 
         await using (var connection = new MySqlConnection(scratch.ConnectionString)) {
             await connection.OpenAsync(Ct);
@@ -128,7 +128,7 @@ public class MySqlWritebackTests {
             await transaction.CommitAsync(Ct);
         }
 
-        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct);
+        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, [], Ct);
         await using var changes = stream.ReadAsync(Ct).GetAsyncEnumerator(Ct);
 
         var phones = (await NextAsync(changes)).Changes.Select(c => c.NewValues["phone"]).ToList();
@@ -140,7 +140,7 @@ public class MySqlWritebackTests {
         await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync();
         var other = await scratch.TableAsync();
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(table, [])], Ct);
         var armedAt = (await scratch.Positions.GetAsync(Ct))!.Position;
 
         // Changes Writeback has no reason to send: another table's, then a tagged write to its own table.
@@ -148,7 +148,7 @@ public class MySqlWritebackTests {
         await scratch.Writeback.CreateTaggedRepository(scratch.ConnectionString)
             .Upsert(table.Table, "id", new Dictionary<string, object> { ["id"] = 1, ["phone"] = "tagged" }, Ct);
 
-        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct);
+        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, [], Ct);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var reading = Task.Run(async () => {
             await foreach (var _ in stream.ReadAsync(stop.Token)) {
@@ -187,7 +187,7 @@ public class MySqlWritebackTests {
         (adminConnection.UserID, adminConnection.Password) = (login.UserID, login.Password);
 
         var table = await scratch.TableAsync();
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(table, [])], Ct);
         // A tagged write first: the next file's header then lists a tagged GTID, which the binlog reader cannot parse.
         await scratch.Writeback.CreateTaggedRepository(scratch.ConnectionString)
             .Upsert(table.Table, "id", new Dictionary<string, object> { ["id"] = 9, ["phone"] = "tagged" }, Ct);
@@ -195,7 +195,7 @@ public class MySqlWritebackTests {
         await scratch.ExecuteAsync("FLUSH BINARY LOGS", adminConnection.ConnectionString);
         await scratch.ExecuteAsync($"INSERT INTO {table.Table} (id, phone) VALUES (2, 'after')");
 
-        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct);
+        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, [], Ct);
         await using var changes = stream.ReadAsync(Ct).GetAsyncEnumerator(Ct);
 
         var first = await NextAsync(changes);
@@ -210,11 +210,11 @@ public class MySqlWritebackTests {
     public async Task APositionInABinaryLogTheServerHasPurged_IsLost() {
         await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync();
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(table, [])], Ct);
         await scratch.Positions.SaveAsync(new WritebackPosition("binlog.000000:4"), DateTime.UtcNow, Ct);
 
         var lost = await Assert.ThrowsAsync<WritebackPositionLostException>(() =>
-            scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct));
+            scratch.Writeback.OpenStreamAsync(scratch.Endpoints, [], Ct));
         Assert.Contains("binlog.000000", lost.Message);
     }
 
@@ -222,7 +222,7 @@ public class MySqlWritebackTests {
     public async Task Disarming_ForgetsThePosition_AndChangesNothingOnTheServer() {
         await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync();
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(table, [])], Ct);
         Assert.NotNull(await scratch.Positions.GetAsync(Ct));
 
         var lag = await scratch.Writeback.GetLagAsync(scratch.Endpoints, Ct);
@@ -242,14 +242,14 @@ public class MySqlWritebackTests {
         var table = await scratch.TableAsync(
             "id int PRIMARY KEY, big bigint unsigned, small tinyint, amount decimal(12,2), notes text, data json, " +
             "size enum('S','M','L'), tags set('a','b','c'), active bit(1), at datetime(3), name varchar(20)");
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [table], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(table, [])], Ct);
 
         await scratch.ExecuteAsync($"""
             INSERT INTO {table.Table} VALUES (1, 18446744073709551615, -5, 1234.56, 'café notes', '{"{"}"a": 1{"}"}',
                 'M', 'a,c', b'1', '2026-12-03 10:11:12.345', 'héllo')
             """);
 
-        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct);
+        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, [], Ct);
         await using var changes = stream.ReadAsync(Ct).GetAsyncEnumerator(Ct);
         var row = Assert.Single((await NextAsync(changes)).Changes).NewValues;
 
@@ -301,7 +301,7 @@ public class MySqlWritebackTests {
         var table = await scratch.TableAsync();
 
         var unmet = await scratch.Writeback.CheckPrerequisitesAsync(
-            new WritebackEndpoints(Untagged(scratch), scratch.ReplicationConnectionString), [table], Ct);
+            new WritebackEndpoints(Untagged(scratch), scratch.ReplicationConnectionString), [new(table, [])], Ct);
 
         var prerequisite = Assert.Single(unmet);
         Assert.Contains("GRANT TRANSACTION_GTID_TAG, SESSION_VARIABLES_ADMIN ON *.* TO 'starpush_untagged'@'%'", prerequisite.FixSql);
@@ -314,7 +314,7 @@ public class MySqlWritebackTests {
         await using var scratch = await MySqlWritebackScratch.CreateAsync();
         var table = await scratch.TableAsync("id int PRIMARY KEY, name varchar(20) CHARACTER SET latin1");
 
-        var prerequisite = Assert.Single(await scratch.Writeback.CheckPrerequisitesAsync(scratch.Endpoints, [table], Ct));
+        var prerequisite = Assert.Single(await scratch.Writeback.CheckPrerequisitesAsync(scratch.Endpoints, [new(table, [])], Ct));
         Assert.Contains("name: latin1", prerequisite.Message);
         Assert.Contains("CONVERT TO CHARACTER SET utf8mb4", prerequisite.FixSql);
     }

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace Database.Repositories;
 
 public class SqlServerRepository : RepositoryBase {
-    public SqlServerRepository(ILogger<SqlServerRepository> logger, string connectionString, bool debugQuery) : base(logger, connectionString, debugQuery) { }
+    public SqlServerRepository(ILogger<RepositoryBase> logger, string connectionString, bool debugQuery) : base(logger, connectionString, debugQuery) { }
 
     public override TargetDatabaseEngine Engine => TargetDatabaseEngine.SqlServer;
 
@@ -14,6 +14,17 @@ public class SqlServerRepository : RepositoryBase {
     private const string DefaultSchema = "dbo";
 
     #region Data Queries
+
+    /// <summary>
+    /// Runs one statement that changes rows, and returns how many it changed. Every write goes through here, so
+    /// Writeback's tagged repository can tag them all (<see cref="Database.Writeback.TaggedSqlServerRepository"/>).
+    /// </summary>
+    protected virtual async Task<int> WriteAsync(string sql, object parameters, CancellationToken cancellationToken = default) {
+        await using var connection = new SqlConnection(_connectionString);
+        return await connection.ExecuteAsync(new CommandDefinition(sql, parameters, cancellationToken: cancellationToken))
+            .ConfigureAwait(false);
+    }
+
     /// <inheritdoc />
     public override async Task<int> Upsert(string table, string keyColumn, Dictionary<string, object> data,
         CancellationToken cancellationToken = default) {
@@ -31,9 +42,7 @@ public class SqlServerRepository : RepositoryBase {
             _logger.LogInformation("QueryType: {QueryType}, SQL: {SQL}, Values: {@Values}", "UPSERT", sql, data);
         }
 
-        await using var connection = new SqlConnection(_connectionString);
-        return await connection.ExecuteAsync(new CommandDefinition(sql, data, cancellationToken: cancellationToken))
-            .ConfigureAwait(false);
+        return await WriteAsync(sql, data, cancellationToken).ConfigureAwait(false);
     }
 
     public override async Task<int> Update(string table, string sfFieldMapping, List<string> recordIds, Dictionary<string, object> data) {
@@ -46,8 +55,45 @@ public class SqlServerRepository : RepositoryBase {
         var parameters = new DynamicParameters(data);
         parameters.Add("RecordIds", recordIds);
 
+        return await WriteAsync(sql, parameters).ConfigureAwait(false);
+    }
+
+    public override async Task<int> UpdateByKey(string table, string keyColumn, object keyValue,
+        Dictionary<string, object?> data, CancellationToken cancellationToken = default) {
+        var setClause = string.Join(", ", data.Keys.Select((k, i) => $"{k} = @p{i}"));
+        var sql = $"UPDATE {table} SET {setClause} WHERE {keyColumn} = @KeyValue";
+        if (_debugQuery) {
+            _logger.LogInformation("QueryType: {QueryType}, SQL: {SQL}, Values: {@Values}", "UPDATE BY KEY", sql, data);
+        }
+
+        var parameters = new DynamicParameters();
+        foreach (var (value, i) in data.Values.Select((v, i) => (v, i))) {
+            parameters.Add($"p{i}", value);
+        }
+        parameters.Add("KeyValue", keyValue);
+
+        return await WriteAsync(sql, parameters, cancellationToken).ConfigureAwait(false);
+    }
+
+    public override async Task<IReadOnlyDictionary<string, object?>?> GetRowByKey(string table, string keyColumn,
+        string keyValue, CancellationToken cancellationToken = default) {
+        // Compared as text: a Writeback Failure stores the key in its text form, whatever the column's type.
+        var sql = $"SELECT TOP (1) * FROM {table} WHERE CONVERT(nvarchar(4000), {keyColumn}) = @KeyValue";
+
         await using var connection = new SqlConnection(_connectionString);
-        return await connection.ExecuteAsync(sql, parameters).ConfigureAwait(false);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("KeyValue", keyValue);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) {
+            return null;
+        }
+
+        var row = new Dictionary<string, object?>(StringComparer.Ordinal);
+        for (var i = 0; i < reader.FieldCount; i++) {
+            row[reader.GetName(i)] = await reader.IsDBNullAsync(i, cancellationToken).ConfigureAwait(false) ? null : reader.GetValue(i);
+        }
+        return row;
     }
 
     public override async Task<int> Delete(string table, string sfIdColumnName, List<string> recordIds) {
@@ -56,8 +102,7 @@ public class SqlServerRepository : RepositoryBase {
             _logger.LogInformation("QueryType: {QueryType}, SQL: {SQL}, RecordIds: {@RecordIds}", "DELETE", sql, recordIds);
         }
 
-        await using var connection = new SqlConnection(_connectionString);
-        return await connection.ExecuteAsync(sql, new { RecordIds = recordIds }).ConfigureAwait(false);
+        return await WriteAsync(sql, new { RecordIds = recordIds }).ConfigureAwait(false);
     }
 
     public override Task<int> SoftDelete(string table, string sfIdColumnName, string softDeleteColumnName, List<string> recordIds) =>
@@ -74,8 +119,7 @@ public class SqlServerRepository : RepositoryBase {
                 deleted ? "SOFT DELETE" : "UNDELETE", sql, recordIds);
         }
 
-        await using var connection = new SqlConnection(_connectionString);
-        return await connection.ExecuteAsync(sql, new { RecordIds = recordIds, Deleted = deleted }).ConfigureAwait(false);
+        return await WriteAsync(sql, new { RecordIds = recordIds, Deleted = deleted }).ConfigureAwait(false);
     }
     #endregion
 
@@ -143,18 +187,24 @@ public class SqlServerRepository : RepositoryBase {
     private async Task<List<ColumnMetadata>> GetTableColumns(SqlConnection connection, string schemaName, string tableName, CancellationToken cancellationToken = default) {
         const string sql = @"
             SELECT
-                column_name as ColumnName,
-                data_type as DataType,
-                (CASE WHEN is_nullable = 'YES' THEN 1 ELSE 0 END) as IsNullable,
-                column_default as DefaultValue,
-                ordinal_position as OrdinalPosition,
-                character_maximum_length as MaxLength,
-                numeric_precision as NumericPrecision,
-                numeric_scale as NumericScale
-            FROM information_schema.columns
-            WHERE table_schema = @SchemaName
-            AND table_name = @TableName
-            ORDER BY ordinal_position";
+                c.column_name as ColumnName,
+                c.data_type as DataType,
+                (CASE WHEN c.is_nullable = 'YES' THEN 1 ELSE 0 END) as IsNullable,
+                c.column_default as DefaultValue,
+                c.ordinal_position as OrdinalPosition,
+                NULLIF(c.character_maximum_length, -1) as MaxLength, -- -1 is (max): no limit
+                c.numeric_precision as NumericPrecision,
+                c.numeric_scale as NumericScale,
+                CAST(CASE WHEN s.is_identity = 1 OR s.is_computed = 1 OR s.generated_always_type <> 0
+                               OR c.data_type = 'timestamp' -- rowversion's reported name
+                          THEN 1 ELSE 0 END AS bit) as IsGenerated
+            FROM information_schema.columns c
+            JOIN sys.columns s
+                ON s.object_id = OBJECT_ID(QUOTENAME(c.table_schema) + '.' + QUOTENAME(c.table_name))
+                AND s.name = c.column_name
+            WHERE c.table_schema = @SchemaName
+            AND c.table_name = @TableName
+            ORDER BY c.ordinal_position";
 
         var columns = (await connection.QueryAsync<ColumnMetadata>(
             sql,

@@ -129,13 +129,13 @@ public class WritebackWorker : BackgroundService {
             _target.Invalidate();
             var tagged = await _target.GetRepositoryAsync(planScope.Token).ConfigureAwait(false);
 
-            var tables = plan.Bindings.Select(b => b.Table).ToList();
-            await capability.ArmAsync(endpoints, tables, planScope.Token).ConfigureAwait(false);
+            var sources = plan.Bindings.Select(b => b.Source).ToList();
+            await capability.ArmAsync(endpoints, sources, planScope.Token).ConfigureAwait(false);
 
-            await using var stream = await capability.OpenStreamAsync(endpoints, planScope.Token).ConfigureAwait(false);
+            await using var stream = await capability.OpenStreamAsync(endpoints, sources, planScope.Token).ConfigureAwait(false);
             await SetAsync(RunState.Running).ConfigureAwait(false);
             _logger.LogInformation("Writing back {Count} Two-way Binding(s): {Tables}", plan.Bindings.Count,
-                string.Join(", ", tables));
+                string.Join(", ", sources.Select(s => s.Table)));
 
             var lag = MeasureLag(plan, planScope.Token);
 
@@ -155,6 +155,10 @@ public class WritebackWorker : BackgroundService {
             _logger.LogInformation("Writeback configuration changed; re-planning");
         } catch (WritebackPositionLostException ex) {
             await StartAgainFromNow(ex, capability, endpoints, stoppingToken).ConfigureAwait(false);
+        } catch (WritebackChangesMissedException ex) {
+            // The position is still good, so the next run simply carries on from it.
+            _logger.LogWarning("Some changes may not have been written back: {Reason}", ex.Message);
+            await _incidents.WritebackChangesMissedAsync(ex.Message, stoppingToken).ConfigureAwait(false);
         } catch (WritebackTransientException ex) {
             WritebackTelemetry.Retries.Add(1);
             await PauseAfter(ex, "Writeback paused by a failure that may pass; the unconfirmed changes are sent again in {Delay}s: {Reason}",
@@ -243,6 +247,7 @@ public class WritebackWorker : BackgroundService {
             await plan.Capability.DisarmAsync(plan.Endpoints, cancellationToken).ConfigureAwait(false);
             await _targetConnections.SetWritebackArmedAsync(null, cancellationToken).ConfigureAwait(false);
             _target.Invalidate();
+            await plan.Capability.RemoveTagAsync(plan.Endpoints, cancellationToken).ConfigureAwait(false);
             _logger.LogInformation("No Binding is Two-way any more; the Target Database no longer keeps changes for Writeback");
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             _logger.LogWarning(ex, "Could not take Writeback down in the Target Database; it may keep changes until it is");

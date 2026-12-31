@@ -130,6 +130,13 @@ public sealed class IncidentRecorder : IIncidentRecorder {
                 .ConfigureAwait(false);
         }, "a lost Writeback Position");
 
+    public Task WritebackChangesMissedAsync(string message, CancellationToken cancellationToken = default) =>
+        Guarded(async () => {
+            var now = _time.GetUtcNow();
+            await Open(RunDirection.Writeback, IncidentKind.WritebackChangesMissed, message, now, now, cancellationToken)
+                .ConfigureAwait(false);
+        }, "changes that may not have been written back");
+
     public Task StartedAsync(CancellationToken cancellationToken = default) =>
         Guarded(async () => {
             var now = _time.GetUtcNow();

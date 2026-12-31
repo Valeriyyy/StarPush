@@ -141,7 +141,8 @@ builder.Services.AddScoped<IOrgConnectionService, OrgConnectionService>();
 // profile per engine; the catalog refuses to construct if any engine is missing a profile.
 var debugQuery = config.GetValue<bool>("DebugQuery");
 builder.Services.AddSingleton<ITargetEngineProfile>(sp => new PostgresEngineProfile(sp.GetRequiredService<ILoggerFactory>(), debugQuery));
-builder.Services.AddSingleton<ITargetEngineProfile>(sp => new SqlServerEngineProfile(sp.GetRequiredService<ILoggerFactory>(), debugQuery));
+builder.Services.AddSingleton<ITargetEngineProfile>(sp => new SqlServerEngineProfile(sp.GetRequiredService<ILoggerFactory>(),
+    sp.GetRequiredService<IWritebackPositionStore>(), debugQuery));
 builder.Services.AddSingleton<IWritebackPositionStore, WritebackPositionRepository>();
 builder.Services.AddSingleton<ITargetEngineProfile>(sp => new MySqlEngineProfile(sp.GetRequiredService<ILoggerFactory>(),
     sp.GetRequiredService<IWritebackPositionStore>(), debugQuery));

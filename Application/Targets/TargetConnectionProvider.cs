@@ -65,15 +65,17 @@ public sealed class TargetConnectionProvider : ITargetConnectionProvider {
             var endpoints = await GetWritebackEndpointsAsync(cancellationToken).ConfigureAwait(false);
             if (endpoints is null) {
                 _logger.LogWarning(
-                    "Writeback is armed in {Engine} at {Address} but there is no Replication Credential to take it down with; the database may keep changes until someone drops the slot {Slot}",
-                    connection.Engine, connection.Host ?? connection.FilePath, "starpush_writeback");
+                    "Writeback is armed in {Engine} at {Address} but there is no Replication Credential to take it down with; the database may keep changes until someone removes what is named starpush there",
+                    connection.Engine, connection.Host ?? connection.FilePath);
                 return;
             }
             await writeback.DisarmAsync(endpoints, cancellationToken).ConfigureAwait(false);
             await _repository.SetWritebackArmedAsync(null, cancellationToken).ConfigureAwait(false);
+            Invalidate();
+            await writeback.RemoveTagAsync(endpoints, cancellationToken).ConfigureAwait(false);
         } catch (Exception ex) when (ex is not OperationCanceledException) {
             _logger.LogWarning(ex,
-                "Could not take Writeback down in {Engine} at {Address}; the database may keep changes until its replication slot is dropped",
+                "Could not take Writeback down in {Engine} at {Address}; the database may keep changes until what is named starpush there is removed",
                 connection.Engine, connection.Host ?? connection.FilePath);
         } finally {
             Invalidate();

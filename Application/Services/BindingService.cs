@@ -725,7 +725,7 @@ public class BindingService : IBindingService {
         var defaults = await _meta.GetWritebackDefaults(bindingId).ConfigureAwait(false);
 
         var assessment = await AssessWriteback(binding, mappings, WritebackSettings.Stored(binding, mappings, defaults),
-            includeEnvironment: true, cancellationToken).ConfigureAwait(false);
+            includeEnvironment: true, saving: true, cancellationToken).ConfigureAwait(false);
         var issues = assessment.Issues.ToList();
         if (assessment.CheckUnavailable is { } unavailable) {
             issues.Add(new WritebackIssueDTO { Message = $"Writeback could not be checked just now: {unavailable}" });
@@ -751,7 +751,8 @@ public class BindingService : IBindingService {
             }).ToList(),
             RequiredFields = assessment.RequiredFields,
             Issues = issues,
-            Warnings = assessment.Warnings
+            Warnings = assessment.Warnings,
+            MappingWarnings = assessment.MappingWarnings
         };
     }
 
@@ -799,7 +800,7 @@ public class BindingService : IBindingService {
         var settings = new WritebackSettings(dto.WritebackKeyColumn, dto.WritebackKeySalesforceField,
             chosen, dto.WritebackDefaults.ToDictionary(d => d.SalesforceFieldName, d => d.Value, StringComparer.OrdinalIgnoreCase));
 
-        var assessment = await AssessWriteback(binding, mappings, settings, includeEnvironment: true, cancellationToken)
+        var assessment = await AssessWriteback(binding, mappings, settings, includeEnvironment: true, saving: true, cancellationToken)
             .ConfigureAwait(false);
         if (assessment.CheckUnavailable is { } unavailable) {
             throw new ValidationException($"Two-way cannot be checked just now, so it was not switched on: {unavailable}");
@@ -872,7 +873,7 @@ public class BindingService : IBindingService {
             WritebackAssessment assessment;
             try {
                 assessment = await AssessWriteback(binding, mappings, WritebackSettings.Stored(binding, mappings, defaults),
-                    includeEnvironment: blocked is null, cancellationToken).ConfigureAwait(false);
+                    includeEnvironment: blocked is null, saving: false, cancellationToken).ConfigureAwait(false);
             } catch (Exception ex) when (ex is not OperationCanceledException) {
                 _logger.LogWarning(ex, "Could not check Two-way Binding {BindingId} ({Table}); leaving it out of Writeback this time",
                     binding.Id, binding.DbSchemaFullName);
@@ -922,7 +923,7 @@ public class BindingService : IBindingService {
         var mappings = await ReadMappings(binding.Id).ConfigureAwait(false);
         var defaults = await _meta.GetWritebackDefaults(binding.Id).ConfigureAwait(false);
         var assessment = await AssessWriteback(binding, mappings, WritebackSettings.Stored(binding, mappings, defaults),
-            includeEnvironment: false, cancellationToken).ConfigureAwait(false);
+            includeEnvironment: false, saving: false, cancellationToken).ConfigureAwait(false);
         if (assessment.CheckUnavailable is { } unavailable) {
             return new WritebackRetryDTO { Outcome = "Failed", Message = unavailable };
         }
@@ -977,15 +978,19 @@ public class BindingService : IBindingService {
     /// False to judge only the Binding itself, leaving out the engine, the Replication Credential and the
     /// database prerequisites — used when those already block Writeback as a whole.
     /// </param>
+    /// <param name="saving">
+    /// True when the user is choosing Two-way, which is also refused for something that comes and goes (a stopped
+    /// capture job). Such a thing never demotes a Binding that is already Two-way.
+    /// </param>
     private async Task<WritebackAssessment> AssessWriteback(CDCSchema binding, List<MappedField> mappings,
-        WritebackSettings settings, bool includeEnvironment, CancellationToken cancellationToken) {
+        WritebackSettings settings, bool includeEnvironment, bool saving, CancellationToken cancellationToken) {
         var assessment = new WritebackAssessment();
         var connection = await _target.GetAsync(cancellationToken).ConfigureAwait(false) ?? throw new NoTargetDatabaseException();
         var engine = connection.Engine;
         var writebackTable = WritebackTableOf(binding.DbSchemaFullName, engine);
 
         if (includeEnvironment) {
-            await AssessEnvironment(assessment, connection, writebackTable, cancellationToken).ConfigureAwait(false);
+            await AssessEnvironment(assessment, connection, cancellationToken).ConfigureAwait(false);
             if (assessment.CheckUnavailable is not null) {
                 return assessment;
             }
@@ -1034,6 +1039,19 @@ public class BindingService : IBindingService {
 
         AssessFields(assessment, mappings, settings, entityFields, columns, describe, engine);
         AssessWritebackKey(assessment, settings, keyMapping, columns, describe);
+        if (assessment.Environment is { } environment) {
+            var needed = new[] { keyMapping?.TargetFieldName, settings.KeyColumn }
+                .Concat(assessment.Fields.Where(f => f.Effective.CarriesWriteback()).Select(f => f.Column.ColumnName))
+                .Where(c => c is not null && columns.ContainsKey(c))
+                .Select(c => columns[c!].ColumnName)
+                .Distinct()
+                .ToList();
+            await AssessPrerequisites(assessment, environment, new WritebackSource(writebackTable, needed), saving, cancellationToken)
+                .ConfigureAwait(false);
+            if (assessment.CheckUnavailable is not null) {
+                return assessment;
+            }
+        }
         var defaults = AssessDefaults(assessment, settings, describe);
         AssessRequiredFields(assessment, settings, describe, defaults);
 
@@ -1057,9 +1075,9 @@ public class BindingService : IBindingService {
         return assessment;
     }
 
-    /// <summary>The engine, the Replication Credential, the server and the database prerequisites.</summary>
+    /// <summary>The engine, the Replication Credential and the server.</summary>
     private async Task AssessEnvironment(WritebackAssessment assessment, TargetConnection connection,
-        WritebackTable table, CancellationToken cancellationToken) {
+        CancellationToken cancellationToken) {
         var capability = _engines.For(connection.Engine).Writeback;
         if (capability is null) {
             assessment.UnavailableReason = $"Writeback is not yet supported for {connection.Engine}.";
@@ -1080,9 +1098,31 @@ public class BindingService : IBindingService {
                 assessment.Issue(reason);
                 return;
             }
+            assessment.Environment = (capability, endpoints);
+        } catch (DbException ex) {
+            assessment.CheckUnavailable = $"The Target Database could not be checked: {ex.Message}";
+        }
+    }
 
-            foreach (var prerequisite in await capability.CheckPrerequisitesAsync(endpoints, [table], cancellationToken).ConfigureAwait(false)) {
-                assessment.Issue(prerequisite.Message, prerequisite.FixSql);
+    /// <summary>What the database itself still needs before this table can be written back.</summary>
+    private static async Task AssessPrerequisites(WritebackAssessment assessment,
+        (IWritebackCapability Capability, WritebackEndpoints Endpoints) environment, WritebackSource source, bool saving,
+        CancellationToken cancellationToken) {
+        try {
+            foreach (var prerequisite in await environment.Capability.CheckPrerequisitesAsync(environment.Endpoints, [source], cancellationToken)
+                         .ConfigureAwait(false)) {
+                switch (prerequisite.Kind) {
+                    case WritebackPrerequisiteKind.Required:
+                    case WritebackPrerequisiteKind.RequiredToSave when saving:
+                        assessment.Issue(prerequisite.Message, prerequisite.FixSql);
+                        break;
+                    case WritebackPrerequisiteKind.Notice when saving:
+                        assessment.Warnings.Add(prerequisite.Message);
+                        break;
+                    case WritebackPrerequisiteKind.MappingNotice when saving:
+                        assessment.MappingWarnings.Add(prerequisite.Message);
+                        break;
+                }
             }
         } catch (DbException ex) {
             assessment.CheckUnavailable = $"The Target Database could not be checked: {ex.Message}";
@@ -1259,7 +1299,11 @@ public class BindingService : IBindingService {
     /// <summary>The Target Table as the engine's change stream names it, resolving the engine's default schema.</summary>
     private static WritebackTable WritebackTableOf(string fullName, TargetDatabaseEngine engine) {
         var (schemaName, tableName) = SplitFullName(fullName);
-        return new WritebackTable(schemaName ?? (engine is TargetDatabaseEngine.Postgres ? "public" : null), tableName);
+        return new WritebackTable(schemaName ?? engine switch {
+            TargetDatabaseEngine.Postgres => "public",
+            TargetDatabaseEngine.SqlServer => "dbo",
+            _ => null
+        }, tableName);
     }
 
     #endregion
@@ -1341,7 +1385,7 @@ public class BindingService : IBindingService {
         if (binding.IsTwoWay) {
             var defaults = await _meta.GetWritebackDefaults(binding.Id).ConfigureAwait(false);
             var writeback = await AssessWriteback(binding, mappings, WritebackSettings.Stored(binding, mappings, defaults),
-                includeEnvironment: true, cancellationToken).ConfigureAwait(false);
+                includeEnvironment: true, saving: false, cancellationToken).ConfigureAwait(false);
 
             if (writeback.CheckUnavailable is { } unavailable) {
                 // Not proof of anything: the Binding is judged again when the worker next plans.

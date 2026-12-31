@@ -2,7 +2,7 @@ namespace Database.Writeback;
 
 /// <summary>
 /// Where this application keeps the Writeback Position for an engine whose database does not keep it for a reader
-/// (MySQL, ADR 0008). In the App Database, next to the inbound Checkpoints. Postgres does not use it: its replication
+/// (MySQL, ADR 0008; SQL Server, ADR 0009). In the App Database, next to the inbound Checkpoints. Postgres does not use it: its replication
 /// slot keeps the position.
 /// </summary>
 public interface IWritebackPositionStore {
@@ -23,4 +23,12 @@ public interface IWritebackPositionStore {
 
     /// <summary>Forgets the position and every table's start: Writeback is no longer armed.</summary>
     Task ClearAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether this application turned the database's own change capture on (SQL Server), and so should turn it off
+    /// again. Not forgotten by <see cref="ClearAsync"/>: it outlives any one arming.
+    /// </summary>
+    Task<bool> GetEnabledCaptureAsync(CancellationToken cancellationToken = default);
+
+    Task SetEnabledCaptureAsync(bool enabled, CancellationToken cancellationToken = default);
 }

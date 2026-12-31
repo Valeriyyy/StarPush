@@ -32,4 +32,7 @@ public record WritebackSetupDTO {
     public List<WritebackIssueDTO> Issues { get; set; } = [];
 
     public List<string> Warnings { get; set; } = [];
+
+    /// <summary>What to know before changing which fields a Two-way Binding writes back.</summary>
+    public List<string> MappingWarnings { get; set; } = [];
 }
