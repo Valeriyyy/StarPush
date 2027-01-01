@@ -1,14 +1,23 @@
 using Database.Models;
 using Database.Repositories;
 using Database.Repositories.Interfaces;
+using Database.Writeback;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
 
 namespace Database.Targets;
 
 public sealed class SqlServerEngineProfile : TargetEngineProfile {
-    public SqlServerEngineProfile(ILoggerFactory loggerFactory, bool debugQuery = false)
-        : base(loggerFactory, debugQuery) { }
+    /// <param name="positions">
+    /// Where SQL Server Writeback keeps its Writeback Position; SQL Server keeps none for a reader (ADR 0009). Without
+    /// one, the engine offers no Writeback.
+    /// </param>
+    public SqlServerEngineProfile(ILoggerFactory loggerFactory, IWritebackPositionStore? positions = null, bool debugQuery = false)
+        : base(loggerFactory, debugQuery) {
+        Writeback = positions is null ? null : new SqlServerWriteback(loggerFactory, positions, debugQuery: debugQuery);
+    }
+
+    public override IWritebackCapability? Writeback { get; }
 
     public override TargetDatabaseEngine Engine => TargetDatabaseEngine.SqlServer;
 

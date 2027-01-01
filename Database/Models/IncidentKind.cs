@@ -16,6 +16,12 @@ public enum IncidentKind {
     /// </summary>
     WritebackPositionLost,
 
+    /// <summary>
+    /// Writeback had to replace how the Target Database keeps a table's changes without an overlap, so changes made
+    /// in that moment may not have been written back.
+    /// </summary>
+    WritebackChangesMissed,
+
     /// <summary>The application started.</summary>
     Started,
 

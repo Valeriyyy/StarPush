@@ -19,11 +19,12 @@ public interface IWritebackCapability {
     Task<string?> GetUnavailableReasonAsync(string connectionString, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Every unmet prerequisite for Writeback of these tables, each with the SQL that fixes it. Empty when the
-    /// database is ready.
+    /// Every unmet prerequisite for Writeback of these tables, each with the SQL that fixes it, and anything worth
+    /// knowing first (<see cref="WritebackPrerequisiteKind.Notice"/>). Nothing but
+    /// notices when the database is ready.
     /// </summary>
     Task<IReadOnlyList<WritebackPrerequisite>> CheckPrerequisitesAsync(WritebackEndpoints endpoints,
-        IReadOnlyList<WritebackTable> tables, CancellationToken cancellationToken = default);
+        IReadOnlyList<WritebackSource> sources, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Creates whatever this application's writes are tagged with, so a tagged repository can be handed out before
@@ -35,7 +36,7 @@ public interface IWritebackCapability {
     /// Sets the database up so exactly these tables are read for Writeback. Safe to repeat; a table no longer
     /// listed stops being read.
     /// </summary>
-    Task ArmAsync(WritebackEndpoints endpoints, IReadOnlyList<WritebackTable> tables,
+    Task ArmAsync(WritebackEndpoints endpoints, IReadOnlyList<WritebackSource> sources,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -45,10 +46,19 @@ public interface IWritebackCapability {
     Task DisarmAsync(WritebackEndpoints endpoints, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Takes away what <see cref="PrepareTagAsync"/> created, once this application's writes no longer carry the tag.
+    /// Safe to repeat. Separate from <see cref="DisarmAsync"/>, because between the two the tagged repository is
+    /// still handed out, and a write that cannot be tagged fails.
+    /// </summary>
+    /// <remarks>Only an engine whose tag needs an object worth removing implements it.</remarks>
+    Task RemoveTagAsync(WritebackEndpoints endpoints, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    /// <summary>
     /// Opens the change stream, resuming after the last confirmed position. Throws
     /// <see cref="WritebackPositionLostException"/> (here or while reading) when that position is gone.
     /// </summary>
-    Task<IWritebackChangeStream> OpenStreamAsync(WritebackEndpoints endpoints, CancellationToken cancellationToken = default);
+    Task<IWritebackChangeStream> OpenStreamAsync(WritebackEndpoints endpoints, IReadOnlyList<WritebackSource> sources,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// A repository whose writes carry this application's tag, so the change stream leaves them out. Every

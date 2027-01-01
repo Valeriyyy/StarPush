@@ -700,6 +700,20 @@ public class BindingServiceTests {
     }
 
     [Fact]
+    public async Task Validate_SaysNothingAboutANotNullColumnTheDatabaseGenerates() {
+        ArrangeValidBinding();
+        var table = AccountTable();
+        var identity = Col("row_number", "int", nullable: false);
+        identity.IsGenerated = true;
+        table.Columns.Add(identity);
+        _target.GetTableMetadata("account", "salesforce", Arg.Any<CancellationToken>()).Returns(table);
+
+        var result = await NewService().ValidateBindingAsync(BindingId, Ct);
+
+        Assert.DoesNotContain(result.Results, r => r.TargetColumnName == "row_number");
+    }
+
+    [Fact]
     public async Task Validate_WhenTheTargetTableHasBeenDropped_CannotActivate() {
         ArrangeValidBinding();
         _target.GetTableMetadata("account", "salesforce", Arg.Any<CancellationToken>()).Returns((TableMetadata?)null);

@@ -267,6 +267,33 @@ public class BindingServiceWritebackTests {
         await _meta.DidNotReceiveWithAnyArgs().SetWriteback(default, default, default, default);
     }
 
+    /// <summary>A stopped capture job comes and goes, and may only refuse a save; the user fixes it while Writeback waits.</summary>
+    [Fact]
+    public async Task WhatIsOnlyRequiredToSave_RefusesTheSave_ButNeverDemotesABindingAlreadyTwoWay() {
+        _capability.Prerequisites.Add(new WritebackPrerequisite("The capture job has stopped.", "EXEC sys.sp_cdc_start_job;",
+            WritebackPrerequisiteKind.RequiredToSave));
+
+        var refused = await Assert.ThrowsAsync<WritebackRefusedException>(() =>
+            NewService().SetSyncDirectionAsync(BindingId, TwoWay(), Ct));
+        Assert.Contains(refused.Issues, i => i.Message.Contains("capture job"));
+
+        ArrangeTwoWayBinding();
+        Assert.Single((await NewService().GetWritebackPlanAsync(Ct)).Bindings);
+    }
+
+    [Fact]
+    public async Task Notices_RefuseNothing_AndTheSetupKeepsThoseAboutChangingMappingsApart() {
+        _capability.Prerequisites.Add(new WritebackPrerequisite("TRUNCATE is refused.", Kind: WritebackPrerequisiteKind.Notice));
+        _capability.Prerequisites.Add(new WritebackPrerequisite("Another tool captures it.", Kind: WritebackPrerequisiteKind.MappingNotice));
+        ArrangeTwoWayBinding();
+
+        var setup = await NewService().GetWritebackSetupAsync(BindingId, Ct);
+
+        Assert.Empty(setup.Issues);
+        Assert.Contains("TRUNCATE is refused.", setup.Warnings);
+        Assert.Equal(["Another tool captures it."], setup.MappingWarnings);
+    }
+
     [Fact]
     public async Task SwitchingToTwoWay_WithoutAProvedReplicationCredential_IsRefused() {
         WithReplicationCredential(state: null);
@@ -473,6 +500,7 @@ public class BindingServiceWritebackTests {
         var plan = await NewService().GetWritebackPlanAsync(Ct);
 
         Assert.Empty(plan.Bindings);
+        Assert.Contains("503", plan.CheckUnavailable);
         await _meta.DidNotReceiveWithAnyArgs().ForceBindingIncomplete(default, default);
     }
 

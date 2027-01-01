@@ -60,16 +60,16 @@ connection, a database outage or a restart resumes from there. Delivery is there
 write is safe to repeat. Events touching the same record are applied in order; unrelated records are applied in
 parallel.
 
-**Writeback: database → Salesforce (Postgres and MySQL)**
+**Writeback: database → Salesforce (Postgres, MySQL and SQL Server)**
 
 A Binding can be switched from **Inbound** to **Two-way**. StarPush then reads the table's changes from the
 database's own change log and writes them to Salesforce: logical replication on Postgres, the row-based binary log
-on MySQL.
+on MySQL, and SQL Server's Change Data Capture.
 
 - A changed row with a Salesforce ID updates that record with only the fields that changed.
 - A new row is upserted on a **Writeback Key**: a column that identifies the row, stored in a Salesforce External
   ID field. Sending it twice still creates one record, and the new record's ID is written back into the row.
-- StarPush tags its own writes (a replication origin on Postgres, a tagged GTID on MySQL), so changes it made itself
+- StarPush tags its own writes (a replication origin on Postgres, a tagged GTID on MySQL, a marker row on SQL Server), so changes it made itself
   are never sent back to Salesforce. Salesforce's change event for a written-back record is still applied inbound,
   because it carries whatever Salesforce automation changed in the same save.
 - Changes in one database transaction are sent together, up to 200 records per Salesforce call.
@@ -80,10 +80,10 @@ on MySQL.
 - Deletes are not written back.
 - Writeback keeps its own place in the change log (its **Writeback Position**), so a restart resumes where it left
   off. If the database throws away changes Writeback hadn't read yet (a Postgres slot invalidated by
-  `max_slot_wal_keep_size`, or a MySQL binary log purged after `binlog_expire_logs_seconds`), StarPush records an
+  `max_slot_wal_keep_size`, a MySQL binary log purged after `binlog_expire_logs_seconds`, or SQL Server's captured changes past their retention), StarPush records an
   Incident saying so and carries on from now. The Overview warns well before that happens.
 
-SQL Server and SQLite are next; see [Coming soon](#coming-soon).
+SQLite is next; see [Coming soon](#coming-soon).
 
 **Watching it run**
 
@@ -202,6 +202,7 @@ The recent ones:
 | `008-worker-status.sql` | Inbound Failures and Incidents | The Overview, the Bindings pages, Disconnect and Repoint fail |
 | `009-inbound-failure-detail.sql` | What each Inbound Failure's explanation is built from | Every Inbound Failure read and write fails |
 | `010-mysql-writeback.sql` | MySQL Writeback's position, and the "lost Writeback Position" Incident | MySQL Writeback, and recording that Incident, fail |
+| `011-sqlserver-writeback.sql` | Whether StarPush turned SQL Server's Change Data Capture on, and the "changes may not be written back" Incident | Repointing, SQL Server Writeback, and recording that Incident, fail |
 
 ### 2. Make the protecting certificate
 
@@ -330,8 +331,8 @@ mapping for type compatibility as you go, and changes reach the running worker w
 
 ### 9. Optional: Two-way
 
-Two-way is available on **Postgres 16+** and **MySQL 8.4+**; SQL Server and SQLite are
-[coming soon](#coming-soon). StarPush checks everything below when you switch a Binding to Two-way, and lists
+Two-way is available on **Postgres 16+**, **MySQL 8.4+** and **SQL Server 2019+** (Standard, Enterprise or Developer);
+SQLite is [coming soon](#coming-soon). StarPush checks everything below when you switch a Binding to Two-way, and lists
 anything missing with the exact SQL to fix it. The full guide is `docs/writeback.md`.
 
 **In Salesforce,** add a **Text, External ID, Unique** field to the object to hold the Writeback Key, for example
@@ -359,8 +360,8 @@ On macOS with the same installer, `sudo launchctl kickstart -k system/postgresql
 `sudo systemctl restart postgresql`.
 
 On Postgres, switching a Binding to Two-way creates a publication over the Two-way tables and sets
-`REPLICA IDENTITY FULL` on them. These are table settings only, never columns or data, and they are the one thing
-StarPush ever changes in a Target Database.
+`REPLICA IDENTITY FULL` on them. These are table settings only, never columns or data. Besides what
+SQL Server needs (below), they are the one thing StarPush ever changes in a Target Database.
 
 **On MySQL:** StarPush changes nothing on a MySQL server; you (or your DBA) apply these. MariaDB is not supported
 for Two-way, because it has no tagged GTIDs.
@@ -399,6 +400,33 @@ Things to know on MySQL:
 - Any tagged transaction is skipped, so another tool that tags its own GTIDs on the same server would not be
   written back.
 
+**On SQL Server:** SQL Server Agent must be running, since it runs Change Data Capture. Express and Web don't have it.
+
+```sql
+-- Once, by a sysadmin, unless StarPush's own login is one:
+USE warehouse;
+EXEC sys.sp_cdc_enable_db;
+
+-- The Target Connection's login. In db_owner, StarPush sets up everything else itself:
+ALTER ROLE db_owner ADD MEMBER starpush_writer;
+
+-- The Replication Credential: a login and a user, nothing more. StarPush grants it what it reads.
+CREATE LOGIN starpush_replication WITH PASSWORD = '…';
+CREATE USER starpush_replication FOR LOGIN starpush_replication;
+```
+
+StarPush sets the rest up: it captures the Two-way tables, and keeps one empty table of its own, `starpush.writeback_tag`,
+to mark its writes. Switching off the last Two-way Binding removes both.
+
+Things to know on SQL Server:
+
+- **`TRUNCATE TABLE` is refused** on a Two-way table, and so is renaming a column that is written back.
+- **Retention.** SQL Server deletes captured changes after 3 days by default, read or not. The Overview shows **Needs
+  attention** at half that. `sys.sp_cdc_change_job` raises it; StarPush never does.
+- **If capturing stops,** the Overview says so after about 10 minutes, with SQL Server's own error and the fix.
+- **Azure SQL Database, Azure SQL Managed Instance, Amazon RDS and Google Cloud SQL** are supported by design but
+  untested so far.
+
 **Then, in StarPush:** enter the replication login as the **Replication Credential** on the Target Connection page
 (it is proved on save), and switch the Binding's **Sync Direction** to Two-way, choosing the Writeback Key column and
 its External ID field, and each field's direction.
@@ -409,6 +437,14 @@ A local MySQL 8.4 server with all of this already set up, for trying Two-way out
 docker compose -f compose.mysql.yaml up -d
 # Target Connection: localhost:3307, database starpush_target, login starpush_writer / writer
 # Replication Credential: starpush_replication / replication
+```
+
+And a local SQL Server 2025:
+
+```bash
+docker compose -f compose.sqlserver.yaml up -d --wait
+# Target Connection: localhost:1434, database starpush_target, login starpush_writer / Starpush!Writer1
+# Replication Credential: starpush_replication / Starpush!Reader1
 ```
 
 ## Running the tests
@@ -427,20 +463,22 @@ create and drop tables, and the App Database ones wipe the Org Connection, Incid
 | Variable | What it enables |
 | --- | --- |
 | `STARPUSH_TEST_TARGET_DATABASE` | Postgres target tests. The Writeback tests also need Postgres 16+ with `wal_level = logical`. |
-| `STARPUSH_TEST_SQLSERVER_TARGET_DATABASE` | SQL Server target tests. |
+| `STARPUSH_TEST_SQLSERVER_TARGET_DATABASE` | SQL Server target tests. The Writeback tests also need a sysadmin on SQL Server 2019+ with the Agent running: each makes its own database. |
+| `STARPUSH_TEST_SQLSERVER_REPLICATION` | The SQL Server Writeback tests' Replication Credential (`User ID=…;Password=…`). |
 | `STARPUSH_TEST_MYSQL_TARGET_DATABASE` | MySQL target tests. The Writeback tests also need MySQL 8.4+ with GTID mode on and `binlog_row_metadata = FULL`. |
 | `STARPUSH_TEST_MYSQL_REPLICATION` | The MySQL Writeback tests' Replication Credential (`User ID=…;Password=…`). |
 | `STARPUSH_TEST_MYSQL_ADMIN` | Optional: a MySQL login with `RELOAD`, so a test can rotate the binary log. |
 | `STARPUSH_TEST_APP_DATABASE` | App Database repository tests: a Postgres with `Database/DatabaseSetup.sql` and every migration applied. |
 
-`docker compose -f compose.mysql.yaml up -d` runs a MySQL server ready for every MySQL test; the compose file's
-header has the variables to set.
+`docker compose -f compose.mysql.yaml up -d` runs a MySQL server ready for every MySQL test, and
+`docker compose -f compose.sqlserver.yaml up -d --wait` a SQL Server for its own; each compose file's header has the
+variables to set. The SQL Server Writeback tests take about 5 minutes.
 
 ## Observability
 
 Logs go to the console and to `StarPush/logs/log-<date>.txt` as JSON. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export
 logs, traces and metrics over OpenTelemetry, including Writeback's lag (`starpush.writeback.lag` in bytes on
-Postgres, `starpush.writeback.lag.age` in seconds on MySQL). `GET /health` reports the Org and Target Connections,
+Postgres, `starpush.writeback.lag.age` in seconds on MySQL and SQL Server). `GET /health` reports the Org and Target Connections,
 and `GET /api/worker-status` returns what the Overview's worker card shows.
 
 For a local dashboard:
@@ -455,21 +493,13 @@ Metric names and what they mean are in `docs/observability.md`.
 
 ## Coming soon
 
-**Two-way sync for SQL Server and SQLite.** Today, Bindings on these engines sync Salesforce into the database only.
-Two-way sync is coming to both, so changes made in their tables will be written back to Salesforce just as they are
-on Postgres and MySQL, with the same per-field directions, Writeback Key, Writeback Defaults and Writeback Failures.
+**Two-way sync for SQLite.** Today, Bindings on SQLite sync Salesforce into the database only. Two-way sync will write
+changes made in its tables back to Salesforce just as on the other engines, with the same per-field directions,
+Writeback Key, Writeback Defaults and Writeback Failures. Everything after reading the database's changes is already
+shared. SQLite has no log another process can read, so its changes will come from triggers writing to a change table.
 
-Most of the work is already shared: everything after reading the database's changes works the same for every
-engine. What each engine still needs is a way to read its own changes and a way to tag StarPush's own writes, so
-they are never sent back to Salesforce:
-
-| Engine | Reading changes |
-| --- | --- |
-| SQL Server | Change Tracking, with `CHANGE_TRACKING_CONTEXT` to tag StarPush's writes |
-| SQLite | Triggers writing to a change table, since SQLite has no log another process can read |
-
-Until an engine is supported, its Bindings show the Two-way option but don't let you choose it, and Inbound sync
-keeps working as it does now. The same applies to MariaDB and to MySQL older than 8.4.
+Until then, its Bindings show the Two-way option but don't let you choose it, and Inbound sync keeps working as it does
+now. The same applies to MariaDB, MySQL older than 8.4, and SQL Server Express, Web, or older than 2019.
 
 ## Status
 

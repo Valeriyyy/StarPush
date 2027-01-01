@@ -33,7 +33,7 @@ public class PostgresWritebackTests {
     [Fact]
     public async Task OtherSessionsChangesArrive_WithTheOldRow_ButThisApplicationsTaggedWritesDoNot() {
         await using var scratch = await PostgresWritebackScratch.CreateAsync();
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [scratch.Table], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(scratch.Table, [])], Ct);
         var tagged = scratch.Writeback.CreateTaggedRepository(scratch.ConnectionString);
 
         await scratch.ExecuteAsync($"INSERT INTO {scratch.QualifiedName} (id, phone) VALUES (7, '111')");
@@ -42,7 +42,7 @@ public class PostgresWritebackTests {
         await tagged.UpdateByKey(scratch.QualifiedName, "id", 7, new Dictionary<string, object?> { ["sf_id"] = "001000000000001AAA" }, Ct);
         await scratch.ExecuteAsync($"UPDATE {scratch.QualifiedName} SET phone = '222' WHERE id = 7");
 
-        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct);
+        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, [], Ct);
         await using var changes = stream.ReadAsync(Ct).GetAsyncEnumerator(Ct);
 
         var insert = Assert.Single((await NextAsync(changes)).Changes);
@@ -62,7 +62,7 @@ public class PostgresWritebackTests {
     [Fact]
     public async Task ConcurrentTaggedWrites_AllSucceed_EvenFromTwoRepositories_AndNoneArrive() {
         await using var scratch = await PostgresWritebackScratch.CreateAsync();
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [scratch.Table], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(scratch.Table, [])], Ct);
         for (var id = 1; id <= 8; id++) {
             await scratch.ExecuteAsync($"INSERT INTO {scratch.QualifiedName} (id, phone) VALUES ({id}, 'x')");
         }
@@ -75,7 +75,7 @@ public class PostgresWritebackTests {
             scratch.QualifiedName, "id", id, new Dictionary<string, object?> { ["phone"] = $"tagged {id}" }, Ct)));
         await scratch.ExecuteAsync($"UPDATE {scratch.QualifiedName} SET phone = 'untagged' WHERE id = 1");
 
-        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct);
+        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, [], Ct);
         await using var changes = stream.ReadAsync(Ct).GetAsyncEnumerator(Ct);
         for (var i = 0; i < 8; i++) {
             Assert.Equal(RowChangeKind.Insert, Assert.Single((await NextAsync(changes)).Changes).Kind);
@@ -87,18 +87,18 @@ public class PostgresWritebackTests {
     [Fact]
     public async Task ReopeningTheStream_ResumesAfterTheLastConfirmedTransaction() {
         await using var scratch = await PostgresWritebackScratch.CreateAsync();
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [scratch.Table], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(scratch.Table, [])], Ct);
 
         await scratch.ExecuteAsync($"INSERT INTO {scratch.QualifiedName} (id, phone) VALUES (1, 'first')");
         await scratch.ExecuteAsync($"INSERT INTO {scratch.QualifiedName} (id, phone) VALUES (2, 'second')");
 
-        await using (var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct)) {
+        await using (var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, [], Ct)) {
             await using var changes = stream.ReadAsync(Ct).GetAsyncEnumerator(Ct);
             var first = await NextAsync(changes);
             await stream.ConfirmAsync(first.Position, Ct);
         }
 
-        await using var reopened = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct);
+        await using var reopened = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, [], Ct);
         await using var resumed = reopened.ReadAsync(Ct).GetAsyncEnumerator(Ct);
         var next = Assert.Single((await NextAsync(resumed)).Changes);
         Assert.Equal("second", next.NewValues["phone"]);
@@ -107,7 +107,7 @@ public class PostgresWritebackTests {
     [Fact]
     public async Task Disarming_DropsTheSlotAndPublication_SoTheServerStopsKeepingChanges() {
         await using var scratch = await PostgresWritebackScratch.CreateAsync();
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [scratch.Table], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(scratch.Table, [])], Ct);
 
         await scratch.Writeback.DisarmAsync(scratch.Endpoints, Ct);
 
@@ -122,11 +122,11 @@ public class PostgresWritebackTests {
     [Fact]
     public async Task Disarming_WhileAStreamIsStillReading_EndsThatReaderAndStillDropsTheSlot() {
         await using var scratch = await PostgresWritebackScratch.CreateAsync();
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [scratch.Table], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(scratch.Table, [])], Ct);
         await scratch.ExecuteAsync($"INSERT INTO {scratch.QualifiedName} (id, phone) VALUES (1, 'first')");
 
         // A Repoint or Disconnect can land while the Writeback worker is mid-stream.
-        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, Ct);
+        await using var stream = await scratch.Writeback.OpenStreamAsync(scratch.Endpoints, [], Ct);
         await using var changes = stream.ReadAsync(Ct).GetAsyncEnumerator(Ct);
         await NextAsync(changes);
 
@@ -140,12 +140,12 @@ public class PostgresWritebackTests {
     [Fact]
     public async Task ArmingATableItAlreadyHas_ChangesNothing_AndTheTableSendsItsWholeOldRow() {
         await using var scratch = await PostgresWritebackScratch.CreateAsync();
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [scratch.Table], Ct);
-        await scratch.Writeback.ArmAsync(scratch.Endpoints, [scratch.Table], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(scratch.Table, [])], Ct);
+        await scratch.Writeback.ArmAsync(scratch.Endpoints, [new(scratch.Table, [])], Ct);
 
         await using var connection = new NpgsqlConnection(scratch.ConnectionString);
         Assert.Equal("f", await connection.ExecuteScalarAsync<string>(
             $"SELECT relreplident::text FROM pg_class WHERE oid = '{scratch.QualifiedName}'::regclass"));
-        Assert.Empty(await scratch.Writeback.CheckPrerequisitesAsync(scratch.Endpoints, [scratch.Table], Ct));
+        Assert.Empty(await scratch.Writeback.CheckPrerequisitesAsync(scratch.Endpoints, [new(scratch.Table, [])], Ct));
     }
 }

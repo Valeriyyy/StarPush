@@ -13,9 +13,13 @@
     const replication = $derived(connection.replication);
 
     /** What the second login needs, in each engine's own terms. */
-    const needs = $derived(connection.engine === "MySql"
-        ? { rights: "REPLICATION SLAVE and REPLICATION CLIENT", server: "MySQL 8.4 or later", setting: "gtid_mode = ON" }
-        : { rights: "the REPLICATION attribute and SELECT on the Two-way tables", server: "Postgres 16 or later", setting: "wal_level = logical" });
+    const needs = $derived({
+        MySql: { rights: "REPLICATION SLAVE and REPLICATION CLIENT", server: "MySQL 8.4 or later", setting: "gtid_mode = ON" },
+        SqlServer: {
+            rights: "only a user in the database, not in db_owner: what it reads is granted when a Binding becomes Two-way",
+            server: "SQL Server 2019 or later (not Express or Web)", setting: "SQL Server Agent running"
+        }
+    }[connection.engine] ?? { rights: "the REPLICATION attribute and SELECT on the Two-way tables", server: "Postgres 16 or later", setting: "wal_level = logical" });
 
     let editing = $state(false);
     let username = $state("");

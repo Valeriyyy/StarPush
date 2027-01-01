@@ -20,6 +20,11 @@ public interface IIncidentRecorder {
     /// </summary>
     Task WritebackPositionLostAsync(string message, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Records that a table's changes from one short moment may not have been written back, though Writeback carries on.
+    /// </summary>
+    Task WritebackChangesMissedAsync(string message, CancellationToken cancellationToken = default);
+
     Task StartedAsync(CancellationToken cancellationToken = default);
 
     Task StoppedAsync(CancellationToken cancellationToken = default);

@@ -165,5 +165,25 @@ public class TargetConnectionProviderTests {
         Assert.Equal(new WritebackEndpoints("pg", "pg-repl"), await NewProvider().GetWritebackEndpointsAsync(Ct));
     }
 
+    [Fact]
+    public async Task TakingWritebackDown_RemovesTheTagLast_SoNoWriteIsLeftNeedingIt() {
+        var writeback = Substitute.For<IWritebackCapability>();
+        _postgres.Writeback.Returns(writeback);
+        _protector.Unprotect("repl-cipher").Returns("repl-plain");
+        var stored = Stored();
+        stored.WritebackArmedAt = DateTime.UtcNow;
+        stored.ReplicationUsername = "repl";
+        stored.ReplicationPasswordEncrypted = "repl-cipher";
+        _repository.GetAsync(Arg.Any<CancellationToken>()).Returns(stored);
+
+        await NewProvider().DisarmWritebackAsync(Ct);
+
+        Received.InOrder(() => {
+            writeback.DisarmAsync(Arg.Any<WritebackEndpoints>(), Arg.Any<CancellationToken>());
+            _repository.SetWritebackArmedAsync(null, Arg.Any<CancellationToken>());
+            writeback.RemoveTagAsync(Arg.Any<WritebackEndpoints>(), Arg.Any<CancellationToken>());
+        });
+    }
+
     #endregion
 }

@@ -296,14 +296,32 @@ public class WritebackWorkerTests {
         harness.Target.GetAsync(Arg.Any<CancellationToken>())
             .Returns(new TargetConnection { WritebackArmedAt = DateTime.UtcNow });
 
-        var disarmed = new TaskCompletionSource();
         harness.TargetConnections.When(t => t.SetWritebackArmedAsync(null, Arg.Any<CancellationToken>()))
-            .Do(_ => disarmed.TrySetResult());
+            .Do(_ => harness.Capability.Log.Add("armed flag cleared"));
 
-        await harness.RunUntil(() => disarmed.Task);
+        await harness.RunUntil(() => harness.Capability.TagRemoved);
 
-        Assert.Equal(1, harness.Capability.Disarmed);
+        // The tag goes last: until writes stop being tagged, one without it to use would fail.
+        Assert.Equal(["disarm", "armed flag cleared", "untag"], harness.Capability.Log);
         Assert.Empty(harness.Capability.Armed);
+    }
+
+    [Fact]
+    public async Task ABindingThatCannotBeCheckedJustNow_TakesNothingDown_SoItsUnsentChangesAreKept() {
+        var harness = new WritebackHarness();
+        var ready = harness.Plan;
+        harness.Plan = new WritebackPlan {
+            Capability = harness.Capability, Endpoints = Endpoints, CheckUnavailable = "Salesforce could not describe Account."
+        };
+        harness.Target.GetAsync(Arg.Any<CancellationToken>())
+            .Returns(new TargetConnection { WritebackArmedAt = DateTime.UtcNow });
+        var plans = 0;
+        harness.Bindings.GetWritebackPlanAsync(Arg.Any<CancellationToken>()).Returns(_ => ++plans < 3 ? harness.Plan : ready);
+
+        await harness.RunUntilConfirmed(Transaction(Delete(Row(("id", 7)))));
+
+        // Checked again by itself, and carried on without ever disarming.
+        Assert.Equal(["tag", "arm"], harness.Capability.Log);
     }
 
     #region Incidents
@@ -370,6 +388,21 @@ public class WritebackWorkerTests {
         // Started again from now: everything set up was taken down and set up afresh.
         Assert.Equal(["tag", "arm", "disarm", "tag", "arm"], harness.Capability.Log);
         Assert.Contains(harness.Log.Entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Critical);
+    }
+
+    [Fact]
+    public async Task ChangesPossiblyMissed_AreAnIncident_AndWritebackCarriesOnFromWhereItWas_WithoutPausing() {
+        var harness = new WritebackHarness();
+        harness.Capability.MissChangesOnNextOpen("Another tool holds the table's second capture.");
+        harness.RetryDelay = TimeSpan.FromMinutes(5);
+
+        await harness.RunUntilConfirmed(Transaction(Delete(Row(("id", 7)))));
+
+        var incident = Assert.Single(harness.IncidentStore.All);
+        Assert.Equal(IncidentKind.WritebackChangesMissed, incident.Kind);
+        Assert.Contains("second capture", incident.Message);
+        // Nothing was taken down, so the position is kept.
+        Assert.Equal(["tag", "arm", "tag", "arm"], harness.Capability.Log);
     }
 
     #endregion

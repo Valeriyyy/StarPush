@@ -1,0 +1,33 @@
+# A SQL Server Target Database ready for Two-way (Writeback), for local development and the SQL Server test suites.
+#
+#   docker compose -f compose.sqlserver.yaml up -d --wait
+#   export STARPUSH_TEST_SQLSERVER_TARGET_DATABASE="Server=localhost,1434;Database=starpush_target;User ID=sa;Password=Starpush!Admin1;TrustServerCertificate=true"
+#   export STARPUSH_TEST_SQLSERVER_REPLICATION="User ID=starpush_replication;Password=Starpush!Reader1"
+#
+# The tests need a sysadmin: they make a database each, so turning Change Data Capture on and off is tested too. For
+# running StarPush itself against it, use starpush_writer (Starpush!Writer1) and starpush_replication, which hold only
+# what docs/writeback.md asks for (ADR 0009). MSSQL_TAG=2022-latest tests the older version.
+# Its own project: sharing the folder's default one, `down` would remove the network compose.mysql.yaml's server uses.
+name: starpush-sqlserver
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:${MSSQL_TAG:-2025-latest}
+    platform: linux/amd64
+    container_name: starpush-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: Starpush!Admin1
+      # SQL Server's Change Data Capture runs as SQL Server Agent jobs.
+      MSSQL_AGENT_ENABLED: "true"
+    ports:
+      - "1434:1433"
+    volumes:
+      - ./docker/sqlserver-writeback:/setup:ro
+    healthcheck:
+      # The image runs no setup scripts of its own, so the first healthy check does; the script is safe to repeat.
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P 'Starpush!Admin1' -i /setup/01-setup.sql"]
+      interval: 10s
+      timeout: 30s
+      retries: 30
+      start_period: 20s

@@ -64,4 +64,16 @@ public class WritebackPositionRepositoryTests {
         Assert.Null(await repository.GetAsync(Ct));
         Assert.Empty(await repository.GetTableStartsAsync(Ct));
     }
+
+    [Fact]
+    public async Task HavingTurnedCaptureOn_OutlivesThePosition_SinceItIsTurnedOffAfterwards() {
+        var repository = await Repository();
+        await repository.SetEnabledCaptureAsync(true, Ct);
+
+        await repository.ClearAsync(Ct);
+
+        Assert.True(await repository.GetEnabledCaptureAsync(Ct));
+        await repository.SetEnabledCaptureAsync(false, Ct);
+        Assert.False(await repository.GetEnabledCaptureAsync(Ct));
+    }
 }

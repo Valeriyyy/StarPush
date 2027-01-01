@@ -7,7 +7,8 @@ namespace Database.Repositories;
 
 /// <summary>
 /// Keeps the Writeback Position in the App Database, on the Target Connection row, and each Two-way Target
-/// Table's start in <c>salesforce.writeback_table_starts</c> (migration 010).
+/// Table's start in <c>salesforce.writeback_table_starts</c> (migration 010), with whether this
+/// application turned the database's change capture on (migration 011).
 /// </summary>
 public sealed class WritebackPositionRepository : IWritebackPositionStore {
     private readonly string _connectionString;
@@ -64,5 +65,19 @@ public sealed class WritebackPositionRepository : IWritebackPositionStore {
         await connection.ExecuteAsync(new CommandDefinition(@"
             UPDATE salesforce.target_connection SET writeback_position = NULL, writeback_position_at = NULL;
             DELETE FROM salesforce.writeback_table_starts;", cancellationToken: cancellationToken)).ConfigureAwait(false);
+    }
+
+    public async Task<bool> GetEnabledCaptureAsync(CancellationToken cancellationToken = default) {
+        await using var connection = new NpgsqlConnection(_connectionString);
+        return await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
+            "SELECT writeback_enabled_capture FROM salesforce.target_connection LIMIT 1",
+            cancellationToken: cancellationToken)).ConfigureAwait(false);
+    }
+
+    public async Task SetEnabledCaptureAsync(bool enabled, CancellationToken cancellationToken = default) {
+        await using var connection = new NpgsqlConnection(_connectionString);
+        await connection.ExecuteAsync(new CommandDefinition(
+            "UPDATE salesforce.target_connection SET writeback_enabled_capture = @Enabled",
+            new { Enabled = enabled }, cancellationToken: cancellationToken)).ConfigureAwait(false);
     }
 }

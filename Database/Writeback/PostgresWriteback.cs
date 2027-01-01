@@ -58,7 +58,8 @@ public sealed class PostgresWriteback : IWritebackCapability {
         : $"Postgres {serverVersion / 10000} is too old for Two-way; it needs Postgres 16 or later. Inbound still works.";
 
     public async Task<IReadOnlyList<WritebackPrerequisite>> CheckPrerequisitesAsync(WritebackEndpoints endpoints,
-        IReadOnlyList<WritebackTable> tables, CancellationToken cancellationToken = default) {
+        IReadOnlyList<WritebackSource> sources, CancellationToken cancellationToken = default) {
+        var tables = sources.Select(s => s.Table).ToList();
         var unmet = new List<WritebackPrerequisite>();
 
         await using (var connection = await OpenAsync(endpoints.ConnectionString, cancellationToken).ConfigureAwait(false)) {
@@ -167,8 +168,9 @@ public sealed class PostgresWriteback : IWritebackCapability {
             new { Origin = OriginName }, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task ArmAsync(WritebackEndpoints endpoints, IReadOnlyList<WritebackTable> tables,
+    public async Task ArmAsync(WritebackEndpoints endpoints, IReadOnlyList<WritebackSource> sources,
         CancellationToken cancellationToken = default) {
+        var tables = sources.Select(s => s.Table).ToList();
         await PrepareTagAsync(endpoints, cancellationToken).ConfigureAwait(false);
 
         await using (var connection = await OpenAsync(endpoints.ConnectionString, cancellationToken).ConfigureAwait(false)) {
@@ -241,7 +243,7 @@ public sealed class PostgresWriteback : IWritebackCapability {
     }
 
     public async Task<IWritebackChangeStream> OpenStreamAsync(WritebackEndpoints endpoints,
-        CancellationToken cancellationToken = default) {
+        IReadOnlyList<WritebackSource> sources, CancellationToken cancellationToken = default) {
         await ThrowIfSlotLost(endpoints, cancellationToken).ConfigureAwait(false);
 
         var connection = new LogicalReplicationConnection(endpoints.ReplicationConnectionString);

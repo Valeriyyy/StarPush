@@ -202,7 +202,7 @@ public class TargetConnectionRepository : ITargetConnectionRepository {
         // Deleted in dependency order rather than leaning on ON DELETE CASCADE, so the statements read as the
         // list of what a repoint destroys. Channel Members are not touched: their cdc_schema_id is
         // ON DELETE SET NULL, which is exactly the outcome wanted.
-        // The Replication Credential, the armed flag and MySQL's Writeback Position belong to the old database too: Writeback was taken
+        // The Replication Credential, the armed flag and the stored Writeback Position belong to the old database too: Writeback was taken
         // down there before this was called, and a credential for it proves nothing about the new one.
         const string destroy = @"
             DELETE FROM salesforce.inbound_failures;
@@ -217,7 +217,8 @@ public class TargetConnectionRepository : ITargetConnectionRepository {
                 replication_last_error_at = NULL,
                 writeback_armed_at = NULL,
                 writeback_position = NULL,
-                writeback_position_at = NULL;
+                writeback_position_at = NULL,
+                writeback_enabled_capture = false;
             DELETE FROM salesforce.writeback_table_starts;";
 
         await using var connection = new NpgsqlConnection(_connectionString);
