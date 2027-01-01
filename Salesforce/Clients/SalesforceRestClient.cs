@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Salesforce.Auth;
+using Salesforce.Usage;
 using Salesforce.Writeback;
 using System.Net;
 using System.Text;
@@ -10,9 +11,9 @@ using System.Text;
 namespace Salesforce.Clients;
 
 /// <summary>
-/// The Salesforce REST data API: Source Object describes, and the record writes Writeback makes.
+/// The Salesforce REST data API: Source Object describes, the org's limits, and the record writes Writeback makes.
 /// </summary>
-public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWriter, ISObjectDescriber {
+public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWriter, ISObjectDescriber, IOrgLimitsReader {
 
     /// <summary>
     /// Sent on every Writeback call. Salesforce copies it into the <c>changeOrigin</c> of the change event the
@@ -37,6 +38,14 @@ public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWrite
 
         var content = await ReadForWritebackAsync(response, "describe", cancellationToken).ConfigureAwait(false);
         return JsonConvert.DeserializeObject<SObjectDescribe>(content);
+    }
+
+    public async Task<DailyApiRequests?> GetDailyApiRequestsAsync(CancellationToken cancellationToken = default) {
+        var url = await DataUrlAsync("limits", cancellationToken).ConfigureAwait(false);
+
+        using var response = await _client.GetAsync(url, cancellationToken).ConfigureAwait(false);
+        var content = await ReadForWritebackAsync(response, "limits", cancellationToken).ConfigureAwait(false);
+        return JObject.Parse(content)["DailyApiRequests"]?.ToObject<DailyApiRequests>();
     }
 
     public Task<IReadOnlyList<RecordSaveResult>> UpdateAsync(string sObject,
@@ -78,6 +87,7 @@ public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWrite
             Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json")
         };
         request.Headers.Add(CallOptionsHeader, CallOptionsClient);
+        request.Options.Set(ApiUsageHandler.CategoryKey, ApiCallCategory.Writeback);
 
         HttpResponseMessage response;
         try {

@@ -1,12 +1,13 @@
 using Application.Pipeline;
 using Application.Runtime;
+using Application.Usage;
 using Microsoft.AspNetCore.Mvc;
 using StarPush.ViewModels;
 
 namespace StarPush.Controllers.Pages;
 
-public class OverviewController(IPipelineStatusService pipeline, IWorkerStatusService workers, TimeProvider time)
-    : PageController(pipeline) {
+public class OverviewController(IPipelineStatusService pipeline, IApiUsageService usage,
+    IWorkerStatusService workers, TimeProvider time) : PageController(pipeline, usage) {
 
     [HttpGet("/")]
     public async Task<IActionResult> Index(CancellationToken cancellationToken) {

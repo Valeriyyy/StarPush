@@ -1,5 +1,6 @@
 using Application.Pipeline;
 using Application.Services.Interfaces;
+using Application.Usage;
 using Database.Models;
 using Database.Repositories.Interfaces;
 using Microsoft.AspNetCore.Mvc;
@@ -11,8 +12,9 @@ namespace StarPush.Controllers.Pages;
 /// The Channels pages: the list, creating a Channel, and one Channel's own page. Every read comes from the Mirror,
 /// so no page load waits on Salesforce.
 /// </summary>
-public class ChannelsPageController(IPipelineStatusService pipeline, IPlatformEventService channels,
-    IMetaRepository bindings, ICheckpointRepository checkpoints, TimeProvider time) : PageController(pipeline) {
+public class ChannelsPageController(IPipelineStatusService pipeline, IApiUsageService usage,
+    IPlatformEventService channels, IMetaRepository bindings, ICheckpointRepository checkpoints,
+    TimeProvider time) : PageController(pipeline, usage) {
 
     [HttpGet("/channels")]
     public async Task<IActionResult> Index(CancellationToken cancellationToken) {

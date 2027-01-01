@@ -1,5 +1,6 @@
 using Application.Pipeline;
 using Application.Services.Interfaces;
+using Application.Usage;
 using Database.Models;
 using Database.Repositories.Interfaces;
 using DTO;
@@ -39,7 +40,8 @@ public class BindingsPagesTests {
         _bindings.GetBindingsAsync(Arg.Any<CancellationToken>()).Returns([]);
     }
 
-    private BindingsPageController NewController() => new(_pipeline, _bindings, _channels, _inboundFailures);
+    private BindingsPageController NewController() => new(_pipeline, Substitute.For<IApiUsageService>(), _bindings,
+        _channels, _inboundFailures);
 
     #region Waiting
 

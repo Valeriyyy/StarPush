@@ -1,5 +1,6 @@
 using Application.Pipeline;
 using Application.Services.Interfaces;
+using Application.Usage;
 using Database.Repositories.Interfaces;
 using DTO;
 using Microsoft.AspNetCore.Mvc;
@@ -16,8 +17,9 @@ namespace StarPush.Controllers.Pages;
 /// Target Database and say so in place of what they could not load. Every page waits, showing only what is
 /// missing, until there is a Primary Channel and a usable Target Connection.
 /// </remarks>
-public class BindingsPageController(IPipelineStatusService pipeline, IBindingService bindings,
-    IPlatformEventChannelRepository channels, IInboundFailureRepository inboundFailures) : PageController(pipeline) {
+public class BindingsPageController(IPipelineStatusService pipeline, IApiUsageService usage,
+    IBindingService bindings, IPlatformEventChannelRepository channels,
+    IInboundFailureRepository inboundFailures) : PageController(pipeline, usage) {
 
     [HttpGet("/bindings")]
     public async Task<IActionResult> Index(CancellationToken cancellationToken) {
