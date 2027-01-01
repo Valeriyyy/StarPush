@@ -70,6 +70,9 @@
         {#each options as f (f.name)}
             <dt class="text-surface-600-400">{f.label}</dt><dd>{optionValue(f.name, f.kind, f.default)}</dd>
         {/each}
+        {#if engine && !engine.supportsWriteback}
+            <dt class="text-surface-600-400">Sync</dt><dd>One-way only, Salesforce → database. Two-way sync is not supported.</dd>
+        {/if}
         <dt class="text-surface-600-400">Bindings writing here</dt>
         <dd><a class="anchor" href="/bindings">{page.bindings}</a></dd>
     </dl>

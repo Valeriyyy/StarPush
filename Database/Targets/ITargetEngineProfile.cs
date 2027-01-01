@@ -38,8 +38,8 @@ public interface ITargetEngineProfile {
     IRepository CreateRepository(string connectionString);
 
     /// <summary>
-    /// Writeback for this engine, or null when the engine does not support it yet. Two-way is offered only
-    /// where this is set.
+    /// Writeback for this engine, or null when the engine does not support it (SQLite, which is Inbound only). Two-way
+    /// is offered only where this is set.
     /// </summary>
     IWritebackCapability? Writeback { get; }
 }

@@ -72,6 +72,9 @@
                     <div>
                         <p class="font-semibold">{p.label}</p>
                         <p class="text-xs text-surface-600-400">{e.isAvailable ? p.blurb : e.unavailableReason}</p>
+                        {#if e.isAvailable && !e.supportsWriteback}
+                            <p class="mt-1 text-xs font-semibold">One-way only: Two-way sync is not supported</p>
+                        {/if}
                     </div>
                 </label>
             {/each}

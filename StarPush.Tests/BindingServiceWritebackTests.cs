@@ -228,12 +228,12 @@ public class BindingServiceWritebackTests {
 
     [Fact]
     public async Task OnAnEngineWithoutWriteback_TwoWayIsShownButCannotBeChosen() {
-        WithEngine(TargetDatabaseEngine.SqlServer, writeback: null);
+        WithEngine(TargetDatabaseEngine.Sqlite, writeback: null);
 
         var setup = await NewService().GetWritebackSetupAsync(BindingId, Ct);
 
         Assert.False(setup.CanBeTwoWay);
-        Assert.Equal("Writeback is not yet supported for SqlServer.", setup.UnavailableReason);
+        Assert.Equal("Two-way is not supported for Sqlite. Bindings on it sync Salesforce into the database only.", setup.UnavailableReason);
     }
 
     [Fact]

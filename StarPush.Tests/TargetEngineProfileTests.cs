@@ -115,6 +115,11 @@ public class TargetEngineProfileTests {
         Assert.Equal([FieldNames.FilePath], profile.Fields.Select(f => f.Name));
     }
 
+    [Fact]
+    public void Sqlite_IsInboundOnly() {
+        Assert.Null(new SqliteEngineProfile(NullLoggerFactory.Instance).Writeback);
+    }
+
     [Theory]
     [InlineData(TargetDatabaseEngine.SqlServer)]
     [InlineData(TargetDatabaseEngine.MySql)]

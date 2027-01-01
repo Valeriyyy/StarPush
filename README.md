@@ -5,8 +5,8 @@
 StarPush keeps a SQL database in step with Salesforce. It listens to Salesforce **Change Data Capture** events
 over the **Pub/Sub API** (gRPC) and applies every create, update, delete and undelete to tables you choose in
 Postgres, SQL Server, MySQL or SQLite. It can also go the other way: rows your own systems change are written back
-to Salesforce. Two-way sync works on Postgres and MySQL, and is [coming soon](#coming-soon) for SQL Server and
-SQLite.
+to Salesforce. Two-way sync works on Postgres, MySQL and SQL Server. SQLite is one-way only: Salesforce into the
+database.
 
 Everything is configured from a web UI: connect an org, choose which objects to follow, point each one at a table
 and map fields to columns. No code, and no Salesforce password stored anywhere. The same UI shows what syncing is
@@ -83,7 +83,7 @@ on MySQL, and SQL Server's Change Data Capture.
   `max_slot_wal_keep_size`, a MySQL binary log purged after `binlog_expire_logs_seconds`, or SQL Server's captured changes past their retention), StarPush records an
   Incident saying so and carries on from now. The Overview warns well before that happens.
 
-SQLite is next; see [Coming soon](#coming-soon).
+Writeback is not available on SQLite: its Bindings are always Inbound.
 
 **Watching it run**
 
@@ -146,8 +146,8 @@ the database.
 - **Node 20+** for the frontend
 - **Postgres** for the App Database
 - **A Target Database**: Postgres, SQL Server, MySQL or SQLite. It can be the same Postgres server as the App
-  Database. Its tables must already exist; StarPush never creates them. For Two-way sync: Postgres 16+ or MySQL
-  8.4+.
+  Database. Its tables must already exist; StarPush never creates them. For Two-way sync: Postgres 16+, MySQL
+  8.4+ or SQL Server 2019+. SQLite can't be used for Two-way sync.
 - **`openssl`**, to make the protecting certificate (on Windows, PowerShell can make it instead; see step 2)
 - **A Salesforce org** and an administrator login
 
@@ -331,8 +331,12 @@ mapping for type compatibility as you go, and changes reach the running worker w
 
 ### 9. Optional: Two-way
 
-Two-way is available on **Postgres 16+**, **MySQL 8.4+** and **SQL Server 2019+** (Standard, Enterprise or Developer);
-SQLite is [coming soon](#coming-soon). StarPush checks everything below when you switch a Binding to Two-way, and lists
+Two-way is available on **Postgres 16+**, **MySQL 8.4+** and **SQL Server 2019+** (Standard, Enterprise or Developer).
+**SQLite is not supported for Two-way**; its Bindings sync Salesforce into the database only. The same applies to
+MariaDB, MySQL older than 8.4, and SQL Server Express, Web, or older than 2019. On all of these the Two-way option is
+shown but can't be chosen.
+
+StarPush checks everything below when you switch a Binding to Two-way, and lists
 anything missing with the exact SQL to fix it. The full guide is `docs/writeback.md`.
 
 **In Salesforce,** add a **Text, External ID, Unique** field to the object to hold the Writeback Key, for example
@@ -491,20 +495,10 @@ open http://localhost:18888
 
 Metric names and what they mean are in `docs/observability.md`.
 
-## Coming soon
-
-**Two-way sync for SQLite.** Today, Bindings on SQLite sync Salesforce into the database only. Two-way sync will write
-changes made in its tables back to Salesforce just as on the other engines, with the same per-field directions,
-Writeback Key, Writeback Defaults and Writeback Failures. Everything after reading the database's changes is already
-shared. SQLite has no log another process can read, so its changes will come from triggers writing to a change table.
-
-Until then, its Bindings show the Two-way option but don't let you choose it, and Inbound sync keeps working as it does
-now. The same applies to MariaDB, MySQL older than 8.4, and SQL Server Express, Web, or older than 2019.
-
 ## Status
 
-Under active development. Two-way sync is implemented for Postgres and MySQL; SQL Server and SQLite are coming
-soon. Docker packaging doesn't yet include the frontend. Exactly one StarPush instance per App Database is assumed:
+Under active development. Two-way sync is implemented for Postgres, MySQL and SQL Server; SQLite is one-way
+(Inbound) only, by design. Docker packaging doesn't yet include the frontend. Exactly one StarPush instance per App Database is assumed:
 two would overwrite each other's Checkpoints and Writeback Positions.
 
 Formerly SalesforceGRPC. The example App Database name `salesforce_grpc` is kept as-is: an existing database keeps

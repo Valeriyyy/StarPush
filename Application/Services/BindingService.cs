@@ -858,7 +858,7 @@ public class BindingService : IBindingService {
         // Problems of the Target Connection, not of any one Binding: they block Writeback as a whole until
         // fixed in one place, and demote nothing.
         string? blocked = capability is null
-            ? $"Writeback is not yet supported for {connection.Engine}."
+            ? TwoWayUnsupported(connection.Engine)
             : connection.ConnectionState is not ConnectionState.Connected
                 ? "The Target Connection is not Connected."
                 : endpoints is null || connection.ReplicationState is not ConnectionState.Connected
@@ -1079,12 +1079,15 @@ public class BindingService : IBindingService {
         return assessment;
     }
 
+    private static string TwoWayUnsupported(TargetDatabaseEngine engine) =>
+        $"Two-way is not supported for {engine}. Bindings on it sync Salesforce into the database only.";
+
     /// <summary>The engine, the Replication Credential and the server.</summary>
     private async Task AssessEnvironment(WritebackAssessment assessment, TargetConnection connection,
         CancellationToken cancellationToken) {
         var capability = _engines.For(connection.Engine).Writeback;
         if (capability is null) {
-            assessment.UnavailableReason = $"Writeback is not yet supported for {connection.Engine}.";
+            assessment.UnavailableReason = TwoWayUnsupported(connection.Engine);
             assessment.Issue(assessment.UnavailableReason);
             return;
         }
