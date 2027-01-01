@@ -1415,8 +1415,8 @@ public class BindingService : IBindingService {
     /// Warns about NOT NULL columns nothing writes to, which would fail on the first insert.
     /// </summary>
     /// <remarks>
-    /// A column with a default is fine, and the Key Mapping column is written by every strategy, so neither
-    /// is reported.
+    /// A column with a default or one the database generates is fine, and the Key Mapping column is written by every
+    /// strategy, so none of them is reported.
     /// </remarks>
     private static void AddUnmappedNotNullWarnings(BindingValidationDTO result, TableMetadata table,
         List<MappedField> mappings, CDCSchema binding) {
@@ -1426,7 +1426,7 @@ public class BindingService : IBindingService {
         }
 
         foreach (var column in table.Columns) {
-            if (column.IsNullable || column.DefaultValue is not null || written.Contains(column.ColumnName)) {
+            if (column.IsNullable || column.DefaultValue is not null || column.IsGenerated || written.Contains(column.ColumnName)) {
                 continue;
             }
 
