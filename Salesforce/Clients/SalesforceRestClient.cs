@@ -36,7 +36,7 @@ public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWrite
             return null;
         }
 
-        var content = await ReadForWritebackAsync(response, "describe", cancellationToken).ConfigureAwait(false);
+        var content = await ReadDataResponseAsync(response, "describe", cancellationToken).ConfigureAwait(false);
         return JsonConvert.DeserializeObject<SObjectDescribe>(content);
     }
 
@@ -44,7 +44,7 @@ public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWrite
         var url = await DataUrlAsync("limits", cancellationToken).ConfigureAwait(false);
 
         using var response = await _client.GetAsync(url, cancellationToken).ConfigureAwait(false);
-        var content = await ReadForWritebackAsync(response, "limits", cancellationToken).ConfigureAwait(false);
+        var content = await ReadDataResponseAsync(response, "limits", cancellationToken).ConfigureAwait(false);
         return JObject.Parse(content)["DailyApiRequests"]?.ToObject<DailyApiRequests>();
     }
 
@@ -99,7 +99,7 @@ public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWrite
         }
 
         using (response) {
-            var content = await ReadForWritebackAsync(response, sObject, cancellationToken).ConfigureAwait(false);
+            var content = await ReadDataResponseAsync(response, sObject, cancellationToken).ConfigureAwait(false);
             var results = JsonConvert.DeserializeObject<List<RecordSaveResult>>(content) ?? [];
             if (results.Count != records.Count) {
                 throw new SalesforceTransientException(
@@ -125,7 +125,7 @@ public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWrite
     /// A refusal of the whole call (malformed request, an object the user cannot see) is not transient, but no
     /// record was decided either; it is reported per record by the caller as if every record were refused.
     /// </remarks>
-    private async Task<string> ReadForWritebackAsync(HttpResponseMessage response, string what,
+    private async Task<string> ReadDataResponseAsync(HttpResponseMessage response, string what,
         CancellationToken cancellationToken) {
         var content = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         if (response.IsSuccessStatusCode) {
@@ -143,7 +143,7 @@ public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWrite
         if ((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.TooManyRequests
             || codes.Any(RecordError.TransientStatusCodes.Contains)) {
             throw new SalesforceTransientException(
-                $"Salesforce answered {(int)response.StatusCode} {string.Join(", ", codes)}; the call will be retried.");
+                $"Salesforce answered {(int)response.StatusCode} {string.Join(", ", codes)}; the same call may succeed later.");
         }
 
         throw new SalesforceRequestRefusedException((int)response.StatusCode, codes, content);

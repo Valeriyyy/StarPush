@@ -24,7 +24,7 @@
             <img src="/favicon.svg" alt="" class="size-7" />
             <span class="text-lg font-bold tracking-tight">{shell.appName}</span>
         </Navigation.Header>
-        {#if shell.apiUsage}<ApiUsage initial={shell.apiUsage} />{/if}
+        <ApiUsage initial={shell.apiUsage} />
         <Navigation.Content class="flex-1">
             <Navigation.Menu>
                 {#each shell.nav as item (item.key)}

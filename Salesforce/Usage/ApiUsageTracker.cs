@@ -5,8 +5,8 @@ namespace Salesforce.Usage;
 /// only, so the counts begin again with the application.
 /// </summary>
 /// <remarks>
-/// Each Disconnect starts a new <see cref="Epoch"/>. Whoever records something passes the epoch its request was
-/// made in, so an answer still on its way when the org is replaced is not taken for the new org's.
+/// Each Disconnect starts a new <see cref="Epoch"/>. Whoever records something passes the epoch in which
+/// it established which org that belongs to, so nothing about a replaced org is taken for the new one's.
 /// </remarks>
 public sealed class ApiUsageTracker {
     /// <summary>The window Salesforce's limit covers. Requests are counted per hour, so ours is accurate to the hour.</summary>

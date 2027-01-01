@@ -10,7 +10,10 @@ namespace StarPush.ViewModels;
 /// <param name="Used">Null, like everything else about the org, until Salesforce has said.</param>
 /// <param name="Left">Never below zero, though <paramref name="Used"/> may pass <paramref name="Limit"/>.</param>
 /// <param name="Percent">How full the bar is, 0 to 100.</param>
-/// <param name="Stale">The reading is old enough that refreshing it must be failing.</param>
+/// <param name="StaleAt">
+/// When the reading will be old enough that refreshing it must be failing. A time rather than a flag, so the nav
+/// still notices when it can no longer reach this application.
+/// </param>
 /// <param name="ShareSince">When our count began, or null once it covers the full 24 hours.</param>
 /// <param name="ShareSinceStart">Our count began when the application started, rather than at a Disconnect.</param>
 public sealed record ApiUsageView(
@@ -20,7 +23,7 @@ public sealed record ApiUsageView(
     int? Percent,
     ApiUsageLevel Level,
     DateTimeOffset? UpdatedAt,
-    bool Stale,
+    DateTimeOffset? StaleAt,
     long Share,
     long ShareWriteback,
     long ShareSetupAndChecks,
@@ -46,7 +49,7 @@ public sealed record ApiUsageView(
             reading is null ? null : (int)Math.Min(100, reading.Used * 100 / reading.Limit),
             LevelOf(reading),
             reading?.At,
-            reading is not null && usage.ReadAt - reading.At > StaleAfter,
+            reading?.At + StaleAfter,
             usage.Writeback + usage.SetupAndChecks,
             usage.Writeback,
             usage.SetupAndChecks,

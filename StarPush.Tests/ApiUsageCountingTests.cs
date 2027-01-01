@@ -24,19 +24,19 @@ public sealed class ApiUsageCountingTests : IDisposable {
     private readonly FakeSalesforceApi _salesforce = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 31, 12, 30, 0, TimeSpan.Zero));
     private readonly ServiceProvider _services;
+    private readonly ISalesforceTokenClient _tokens = Substitute.For<ISalesforceTokenClient>();
+    private readonly IOrgConnectionSource _connections = Substitute.For<IOrgConnectionSource>();
 
     public ApiUsageCountingTests() {
-        var tokens = Substitute.For<ISalesforceTokenClient>();
-        tokens.GetAuthToken(Arg.Any<SalesforceIdentity>(), Arg.Any<CancellationToken>())
+        _tokens.GetAuthToken(Arg.Any<SalesforceIdentity>(), Arg.Any<CancellationToken>())
             .Returns(new AuthToken { AccessToken = "token" });
-        var connections = Substitute.For<IOrgConnectionSource>();
-        connections.GetOrgUrlAsync(Arg.Any<CancellationToken>()).Returns("https://example.my.salesforce.com");
+        ConnectedTo("https://example.my.salesforce.com");
 
         _services = new ServiceCollection()
             .AddLogging()
             .AddSingleton<TimeProvider>(_time)
-            .AddSingleton(tokens)
-            .AddSingleton(connections)
+            .AddSingleton(_tokens)
+            .AddSingleton(_connections)
             .ConfigureHttpClientDefaults(http => http.ConfigurePrimaryHttpMessageHandler(() => _salesforce))
             .AddSalesforceApiClients()
             .BuildServiceProvider();
@@ -46,6 +46,14 @@ public sealed class ApiUsageCountingTests : IDisposable {
 
     private SalesforceRestClient Rest => _services.GetRequiredService<SalesforceRestClient>();
     private ApiUsageTracker Tracker => _services.GetRequiredService<ApiUsageTracker>();
+
+    private void ConnectedTo(string? orgUrl) =>
+        _connections.GetOrgUrlAsync(Arg.Any<CancellationToken>()).Returns(orgUrl);
+
+    private void Disconnect(string? thenConnectTo = null) {
+        ConnectedTo(thenConnectTo);
+        Tracker.Clear();
+    }
 
     private Task WriteAsync() =>
         Rest.UpdateAsync("Account", [new Dictionary<string, object?> { ["Id"] = "001000000000001AAA" }], Ct);
@@ -172,11 +180,13 @@ public sealed class ApiUsageCountingTests : IDisposable {
     }
 
     /// <summary>A call already on its way at Disconnect, and its retry, belong to the org that is gone.</summary>
-    [Fact]
-    public async Task AnswersToACallMadeBeforeClear_AreIgnored() {
+    [Theory]
+    [InlineData(null)]
+    [InlineData("https://other.my.salesforce.com")]
+    public async Task AnswersToACallMadeBeforeDisconnect_AreIgnored(string? nextOrg) {
         _salesforce
             .Do(() => {
-                Tracker.Clear();
+                Disconnect(nextOrg);
                 return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             })
             .Answer(HttpStatusCode.OK, Saved, "api-usage=10/100");
@@ -197,5 +207,33 @@ public sealed class ApiUsageCountingTests : IDisposable {
         Assert.Equal(new DailyApiRequests(115_000, 104_982), daily);
         Assert.Equal("https://example.my.salesforce.com/services/data/v61.0/limits", Assert.Single(_salesforce.Urls));
         Assert.Equal(1, Tracker.Read().SetupAndChecks);
+    }
+
+    /// <summary>The call is already addressed to the old org by the time it waits for its token.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("https://other.my.salesforce.com")]
+    public async Task ADisconnectWhileACallWaitsForItsToken_StillLeavesTheOldOrgOut(string? nextOrg) {
+        _tokens.GetAuthToken(Arg.Any<SalesforceIdentity>(), Arg.Any<CancellationToken>()).Returns(_ => {
+            Disconnect(nextOrg);
+            return new AuthToken { AccessToken = "token" };
+        });
+        _salesforce.Answer(HttpStatusCode.OK, Saved, "api-usage=10/100");
+
+        await WriteAsync();
+
+        Assert.Null(Tracker.Read().Reading);
+        Assert.Equal(0, Tracker.Read().Writeback);
+    }
+
+    [Fact]
+    public async Task WhenTheOrgCannotBeLookedUp_TheCallStillWorks() {
+        _salesforce.Do(() => {
+            _connections.GetOrgUrlAsync(Arg.Any<CancellationToken>())
+                .Returns(Task.FromException<string?>(new InvalidOperationException("App Database down")));
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Describe) };
+        });
+
+        Assert.NotNull(await Rest.DescribeAsync("Account", Ct));
     }
 }

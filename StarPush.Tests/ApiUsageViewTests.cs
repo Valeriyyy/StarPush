@@ -46,7 +46,7 @@ public class ApiUsageViewTests {
         Assert.Null(view.Left);
         Assert.Null(view.Percent);
         Assert.Null(view.UpdatedAt);
-        Assert.False(view.Stale);
+        Assert.Null(view.StaleAt);
         Assert.Equal(ApiUsageLevel.Normal, view.Level);
         Assert.Equal(1_240, view.Share);
     }
@@ -69,11 +69,9 @@ public class ApiUsageViewTests {
         Assert.Equal(100, view.Percent);
     }
 
-    [Theory]
-    [InlineData(30, false)]
-    [InlineData(31, true)]
-    public void AReadingOver30MinutesOld_IsStale(int minutesOld, bool stale) {
-        Assert.Equal(stale, View(Reading(1, minutesOld: minutesOld)).Stale);
+    [Fact]
+    public void AReading_GoesStaleAfter30Minutes() {
+        Assert.Equal(Now.AddMinutes(27), View(Reading(1, minutesOld: 3)).StaleAt);
     }
 
     [Theory]

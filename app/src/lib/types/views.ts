@@ -30,8 +30,8 @@ export interface ApiUsageView {
     percent: number | null;
     level: ApiUsageLevel;
     updatedAt: string | null;
-    /** The reading is old enough that refreshing it must be failing. */
-    stale: boolean;
+    /** When the reading will be old enough that refreshing it must be failing. */
+    staleAt: string | null;
     share: number;
     shareWriteback: number;
     shareSetupAndChecks: number;

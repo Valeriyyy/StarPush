@@ -32,16 +32,13 @@ public sealed class ApiUsageService : IApiUsageService {
     }
 
     public ApiUsageSnapshot Read() {
-        var usage = _tracker.Read();
-        var now = _time.GetUtcNow();
-        if (usage.Reading is { } reading && now - reading.At <= RefreshAfter) {
-            return usage;
-        }
-
         var refresh = new object();
         int epoch;
+        ApiUsageSnapshot usage;
         lock (_gate) {
-            if (_refresh is not null || now < _notBefore) {
+            usage = _tracker.Read();
+            var fresh = usage.Reading is { } reading && usage.ReadAt - reading.At <= RefreshAfter;
+            if (fresh || _refresh is not null || usage.ReadAt < _notBefore) {
                 return usage;
             }
             _refresh = refresh;

@@ -6,9 +6,10 @@
     import { onMount, untrack } from "svelte";
     import { getJson } from "../api/client";
     import type { ApiUsageLevel, ApiUsageView } from "../types/views";
+    import { pollWhileVisible } from "../utils/poll";
     import { ago } from "../utils/run";
 
-    let { initial }: { initial: ApiUsageView } = $props();
+    let { initial }: { initial: ApiUsageView | null } = $props();
 
     const PollEvery = 60_000;
 
@@ -26,32 +27,15 @@
     const since = $derived(
         usage?.shareSince ? ` since ${usage.shareSinceStart ? "it started " : ""}${ago(usage.shareSince, now)}` : "");
 
+    const stale = $derived(!!usage?.staleAt && now > new Date(usage.staleAt).getTime());
+
     async function poll() {
         const result = await getJson<ApiUsageView | null>("/api/api-usage");
         now = Date.now();
         if (result.ok) usage = result.value;
     }
 
-    onMount(() => {
-        let timer: ReturnType<typeof setInterval> | null = null;
-        const start = () => { timer ??= setInterval(poll, PollEvery); };
-        const stop = () => { if (timer !== null) { clearInterval(timer); timer = null; } };
-        const onVisibility = () => {
-            if (document.hidden) {
-                stop();
-            } else {
-                poll();
-                start();
-            }
-        };
-
-        if (!document.hidden) start();
-        document.addEventListener("visibilitychange", onVisibility);
-        return () => {
-            stop();
-            document.removeEventListener("visibilitychange", onVisibility);
-        };
-    });
+    onMount(() => pollWhileVisible(poll, PollEvery));
 </script>
 
 {#if usage}
@@ -96,7 +80,7 @@
         {/if}
         <p>{count(usage.share)} by StarPush{since}</p>
         {#if usage.updatedAt}
-            <p class={usage.stale ? "text-warning-700-300" : ""}>Updated {ago(usage.updatedAt, now)}</p>
+            <p class={stale ? "text-warning-700-300" : ""}>Updated {ago(usage.updatedAt, now)}</p>
         {/if}
     </section>
 {/if}
