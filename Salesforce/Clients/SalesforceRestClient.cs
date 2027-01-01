@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Salesforce.Auth;
+using Salesforce.Usage;
 using Salesforce.Writeback;
 using System.Net;
 using System.Text;
@@ -10,9 +11,9 @@ using System.Text;
 namespace Salesforce.Clients;
 
 /// <summary>
-/// The Salesforce REST data API: Source Object describes, and the record writes Writeback makes.
+/// The Salesforce REST data API: Source Object describes, the org's limits, and the record writes Writeback makes.
 /// </summary>
-public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWriter, ISObjectDescriber {
+public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWriter, ISObjectDescriber, IOrgLimitsReader {
 
     /// <summary>
     /// Sent on every Writeback call. Salesforce copies it into the <c>changeOrigin</c> of the change event the
@@ -35,8 +36,16 @@ public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWrite
             return null;
         }
 
-        var content = await ReadForWritebackAsync(response, "describe", cancellationToken).ConfigureAwait(false);
+        var content = await ReadDataResponseAsync(response, "describe", cancellationToken).ConfigureAwait(false);
         return JsonConvert.DeserializeObject<SObjectDescribe>(content);
+    }
+
+    public async Task<DailyApiRequests?> GetDailyApiRequestsAsync(CancellationToken cancellationToken = default) {
+        var url = await DataUrlAsync("limits", cancellationToken).ConfigureAwait(false);
+
+        using var response = await _client.GetAsync(url, cancellationToken).ConfigureAwait(false);
+        var content = await ReadDataResponseAsync(response, "limits", cancellationToken).ConfigureAwait(false);
+        return JObject.Parse(content)["DailyApiRequests"]?.ToObject<DailyApiRequests>();
     }
 
     public Task<IReadOnlyList<RecordSaveResult>> UpdateAsync(string sObject,
@@ -78,6 +87,7 @@ public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWrite
             Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json")
         };
         request.Headers.Add(CallOptionsHeader, CallOptionsClient);
+        request.Options.Set(ApiUsageHandler.CategoryKey, ApiCallCategory.Writeback);
 
         HttpResponseMessage response;
         try {
@@ -89,7 +99,7 @@ public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWrite
         }
 
         using (response) {
-            var content = await ReadForWritebackAsync(response, sObject, cancellationToken).ConfigureAwait(false);
+            var content = await ReadDataResponseAsync(response, sObject, cancellationToken).ConfigureAwait(false);
             var results = JsonConvert.DeserializeObject<List<RecordSaveResult>>(content) ?? [];
             if (results.Count != records.Count) {
                 throw new SalesforceTransientException(
@@ -115,7 +125,7 @@ public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWrite
     /// A refusal of the whole call (malformed request, an object the user cannot see) is not transient, but no
     /// record was decided either; it is reported per record by the caller as if every record were refused.
     /// </remarks>
-    private async Task<string> ReadForWritebackAsync(HttpResponseMessage response, string what,
+    private async Task<string> ReadDataResponseAsync(HttpResponseMessage response, string what,
         CancellationToken cancellationToken) {
         var content = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         if (response.IsSuccessStatusCode) {
@@ -133,7 +143,7 @@ public class SalesforceRestClient : SalesforceClientBase, ISalesforceRecordWrite
         if ((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.TooManyRequests
             || codes.Any(RecordError.TransientStatusCodes.Contains)) {
             throw new SalesforceTransientException(
-                $"Salesforce answered {(int)response.StatusCode} {string.Join(", ", codes)}; the call will be retried.");
+                $"Salesforce answered {(int)response.StatusCode} {string.Join(", ", codes)}; the same call may succeed later.");
         }
 
         throw new SalesforceRequestRefusedException((int)response.StatusCode, codes, content);

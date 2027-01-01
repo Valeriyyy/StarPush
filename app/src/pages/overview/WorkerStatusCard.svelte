@@ -6,6 +6,7 @@
     import { onMount } from "svelte";
     import { getJson } from "../../lib/api/client";
     import type { WorkerStatusView } from "../../lib/types/views";
+    import { pollWhileVisible } from "../../lib/utils/poll";
     import { ago, directionLabel, duration, inTime, incidentKindLabel, runStateMeta, time } from "../../lib/utils/run";
 
     let { status = $bindable(), focus = false, class: klass = "" }:
@@ -24,25 +25,11 @@
     }
 
     onMount(() => {
-        let timer: ReturnType<typeof setInterval> | null = null;
-        const start = () => { timer ??= setInterval(poll, PollEvery); };
-        const stop = () => { if (timer !== null) { clearInterval(timer); timer = null; } };
-        const onVisibility = () => {
-            if (document.hidden) {
-                stop();
-            } else {
-                poll();
-                start();
-            }
-        };
-
         const clock = setInterval(() => now = Date.now(), 1000);
-        if (!document.hidden) start();
-        document.addEventListener("visibilitychange", onVisibility);
+        const stopPolling = pollWhileVisible(poll, PollEvery);
         return () => {
-            stop();
+            stopPolling();
             clearInterval(clock);
-            document.removeEventListener("visibilitychange", onVisibility);
         };
     });
 

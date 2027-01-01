@@ -1,4 +1,5 @@
 using Application.Pipeline;
+using Application.Usage;
 using Database.Repositories.Interfaces;
 using Microsoft.AspNetCore.Mvc;
 using StarPush.ViewModels;
@@ -6,8 +7,8 @@ using StarPush.ViewModels;
 namespace StarPush.Controllers.Pages;
 
 /// <summary>The Incidents of the last 24 hours, linked from the Overview's worker card. See ADR 0006.</summary>
-public class IncidentsPageController(IPipelineStatusService pipeline, IIncidentRepository incidents, TimeProvider time)
-    : PageController(pipeline) {
+public class IncidentsPageController(IPipelineStatusService pipeline, IApiUsageService usage,
+    IIncidentRepository incidents, TimeProvider time) : PageController(pipeline, usage) {
 
     [HttpGet("/incidents")]
     public async Task<IActionResult> Index(CancellationToken cancellationToken) {

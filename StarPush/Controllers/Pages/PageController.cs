@@ -1,4 +1,5 @@
 using Application.Pipeline;
+using Application.Usage;
 using Microsoft.AspNetCore.Mvc;
 using StarPush.ViewModels;
 
@@ -11,7 +12,7 @@ namespace StarPush.Controllers.Pages;
 /// Every page reads the <see cref="PipelineStatus"/> once, and both the shell and the page are built from that
 /// one read, so the sidebar and the page can never disagree.
 /// </remarks>
-public abstract class PageController(IPipelineStatusService pipeline) : Controller {
+public abstract class PageController(IPipelineStatusService pipeline, IApiUsageService usage) : Controller {
     protected async Task<IActionResult> SveltePageAsync<TPage>(string component, string title, NavKey nav,
         Func<PipelineStatus, TPage> page, CancellationToken cancellationToken) {
         var status = await ReadPipelineAsync(cancellationToken).ConfigureAwait(false);
@@ -27,7 +28,8 @@ public abstract class PageController(IPipelineStatusService pipeline) : Controll
 
     protected IActionResult RenderPage<TPage>(string component, string title, NavKey nav, PipelineStatus status,
         TPage page) {
-        var view = new PageView<TPage>(ShellView.For(nav, status), page);
+        var view = new PageView<TPage>(
+            ShellView.For(nav, status, ApiUsageView.For(status.OrgConnection.LastConnectedAt, usage)), page);
         return View("SveltePage", SveltePage.For(component, title, view));
     }
 

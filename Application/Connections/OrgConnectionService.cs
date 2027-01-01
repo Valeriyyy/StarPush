@@ -1,6 +1,7 @@
 using Application.Bindings;
 using Application.Mappers;
 using Application.Targets;
+using Application.Usage;
 using Database.Models;
 using Database.Repositories.Interfaces;
 using DTO;
@@ -23,6 +24,7 @@ public sealed class OrgConnectionService : IOrgConnectionService {
     private readonly IOrgSelfConfigurator _selfConfigurator;
     private readonly IConfigurationChangeSignal _changeSignal;
     private readonly ITargetConnectionProvider _targetConnections;
+    private readonly IApiUsageService _apiUsage;
     private readonly SalesforceConfig _config;
     private readonly ILogger<OrgConnectionService> _logger;
     private readonly TimeProvider _time;
@@ -30,7 +32,7 @@ public sealed class OrgConnectionService : IOrgConnectionService {
     public OrgConnectionService(IOrgConnectionRepository repository, IOrgConnectionProvider provider,
         ISecretProtector protector, ISalesforceTokenClient tokenClient, ISalesforceBootstrapClient bootstrapClient,
         IBootstrapStateStore stateStore, IOrgSelfConfigurator selfConfigurator,
-        IConfigurationChangeSignal changeSignal, ITargetConnectionProvider targetConnections,
+        IConfigurationChangeSignal changeSignal, ITargetConnectionProvider targetConnections, IApiUsageService apiUsage,
         IOptions<SalesforceConfig> config, ILogger<OrgConnectionService> logger, TimeProvider time) {
         _repository = repository;
         _provider = provider;
@@ -41,6 +43,7 @@ public sealed class OrgConnectionService : IOrgConnectionService {
         _selfConfigurator = selfConfigurator;
         _changeSignal = changeSignal;
         _targetConnections = targetConnections;
+        _apiUsage = apiUsage;
         _config = config.Value;
         _logger = logger;
         _time = time;
@@ -246,6 +249,7 @@ public sealed class OrgConnectionService : IOrgConnectionService {
         _provider.Invalidate();
         _targetConnections.Invalidate();
         _tokenClient.ClearCache();
+        _apiUsage.Clear();
         _changeSignal.Signal();
 
         return destroyed.ToPreviewDto();

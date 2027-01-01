@@ -5,6 +5,7 @@
     import { LayoutDashboard, Moon, Sun } from "@lucide/svelte";
     import type { ShellView } from "../types/views";
     import { statusMeta } from "../utils/status";
+    import ApiUsage from "./ApiUsage.svelte";
 
     let { shell, children }: { shell: ShellView; children: Snippet } = $props();
 
@@ -19,10 +20,11 @@
 
 <div class="flex h-screen">
     <Navigation layout="sidebar" class="shell-nav shrink-0 flex flex-col border-r border-surface-200-800">
-        <Navigation.Header class="flex items-center gap-2 px-2 pb-6 pt-2">
+        <Navigation.Header class="flex items-center gap-2 px-2 pb-4 pt-2">
             <img src="/favicon.svg" alt="" class="size-7" />
             <span class="text-lg font-bold tracking-tight">{shell.appName}</span>
         </Navigation.Header>
+        <ApiUsage initial={shell.apiUsage} />
         <Navigation.Content class="flex-1">
             <Navigation.Menu>
                 {#each shell.nav as item (item.key)}

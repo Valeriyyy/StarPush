@@ -12,6 +12,33 @@ export interface ShellView {
     appName: string;
     currentNav: NavKey;
     nav: NavItemView[];
+    /** Null when the Org Connection has never connected. */
+    apiUsage: ApiUsageView | null;
+}
+
+/** How close the org is to its API request limit. */
+export type ApiUsageLevel = "normal" | "warning" | "error";
+
+/** API Usage and API Share in the left nav. Also the answer of GET api/api-usage, which the nav polls. */
+export interface ApiUsageView {
+    /** Null, like everything else about the org, until Salesforce has said. */
+    used: number | null;
+    limit: number | null;
+    /** Never below zero, though used may pass limit. */
+    left: number | null;
+    /** How full the bar is, 0 to 100. */
+    percent: number | null;
+    level: ApiUsageLevel;
+    updatedAt: string | null;
+    /** When the reading will be old enough that refreshing it must be failing. */
+    staleAt: string | null;
+    share: number;
+    shareWriteback: number;
+    shareSetupAndChecks: number;
+    /** When StarPush's count began, or null once it covers the full 24 hours. */
+    shareSince: string | null;
+    /** The count began when the application started, rather than at a Disconnect. */
+    shareSinceStart: boolean;
 }
 
 export interface NavItemView {

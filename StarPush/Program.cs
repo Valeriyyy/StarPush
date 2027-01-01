@@ -5,6 +5,7 @@ using Application.Runtime;
 using Application.Services;
 using Application.Services.Interfaces;
 using Application.Targets;
+using Application.Usage;
 using Application.Writeback;
 using Dapper;
 using Database.DataProtection;
@@ -22,9 +23,11 @@ using OpenTelemetry.Trace;
 using Salesforce;
 using Salesforce.Auth;
 using Salesforce.Clients;
+using Salesforce.Usage;
 using Salesforce.Writeback;
 using Serilog;
 using StarPush;
+using StarPush.Extensions;
 using StarPush.Health;
 using StarPush.Runtime;
 using StarPush.Schemas;
@@ -166,7 +169,6 @@ builder.Services.AddScoped<IBindingService, BindingService>();
 builder.Services.AddScoped<IPlatformEventService, PlatformEventService>();
      
 builder.Services.AddSingleton<ISalesforceTokenClient, SalesforceTokenClient>();
-builder.Services.AddTransient<SalesforceAuthHandler>();
 
 // Bare named clients: the token and authorize endpoints are on login/test.salesforce.com, which is derived
 // from the connection's production/sandbox flag rather than configured, and neither carries a bearer token.
@@ -198,18 +200,14 @@ builder.Services.AddGrpcClient<PubSub.PubSubClient>("SFPubSubClient", options =>
             "The Org Connection has no org id, so the Pub/Sub tenant is unknown. Verify the connection first."));
 });
 
-// No BaseAddress. The org's host is discovered on the first successful token exchange, so at the moment these
-// clients are constructed there may be no org to point at — and Disconnect can replace it without a restart.
-// BaseSalesforceClient resolves it per request instead.
-builder.Services.AddHttpClient<SalesforceRestClient>(client => {
-        client.DefaultRequestHeaders.Add("Accept", "application/json");
-    }).AddHttpMessageHandler<SalesforceAuthHandler>()
-.AddPolicyHandler(SalesforcePollyPolicies.RetryWithBackoff());
+builder.Services.AddSalesforceApiClients();
 
 // Writeback writes records and reads describes through the REST client; describes are cached because every
 // Binding validation and every Writeback plan reads one.
 builder.Services.AddTransient<ISalesforceRecordWriter>(sp => sp.GetRequiredService<SalesforceRestClient>());
 builder.Services.AddTransient<ISObjectDescriber, CachedSObjectDescriber>();
+builder.Services.AddTransient<IOrgLimitsReader>(sp => sp.GetRequiredService<SalesforceRestClient>());
+builder.Services.AddSingleton<IApiUsageService, ApiUsageService>();
 builder.Services.AddTransient<WritebackProcessor>();
 builder.Services.AddSingleton<WritebackHealth>();
 builder.Services.AddSingleton<IWritebackHealth>(sp => sp.GetRequiredService<WritebackHealth>());
@@ -218,11 +216,6 @@ builder.Services.AddSingleton<IInboundHealth>(sp => sp.GetRequiredService<Inboun
 builder.Services.AddSingleton<IIncidentRecorder, IncidentRecorder>();
 builder.Services.AddScoped<IWorkerStatusService, WorkerStatusService>();
 
-builder.Services.AddHttpClient<SalesforceToolingClient>(client => {
-    client.DefaultRequestHeaders.Add("Accept", "application/json");
-}).AddHttpMessageHandler<SalesforceAuthHandler>()
-.AddPolicyHandler(SalesforcePollyPolicies.RetryWithBackoff());
-     
 //create the directory to save avro files
 var schemaSaveDir = config.GetValue<string>("AvroSchemaSaveDirectory");
 if (schemaSaveDir != null && !Directory.Exists(schemaSaveDir)) {
